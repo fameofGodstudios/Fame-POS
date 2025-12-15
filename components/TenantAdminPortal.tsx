@@ -233,6 +233,7 @@ const CatalogView = ({ tenant, products, setProducts }: { tenant: Tenant, produc
         (p.barcode && p.barcode.includes(searchTerm))
     );
 
+    // Calculate value based on Cost. Fallback to 0 if cost is not set.
     const totalStockValue = products.reduce((sum, p) => sum + ((p.cost || 0) * p.stock), 0);
     const totalItems = products.length;
     const totalQty = products.reduce((sum, p) => sum + p.stock, 0);
@@ -253,6 +254,31 @@ const CatalogView = ({ tenant, products, setProducts }: { tenant: Tenant, produc
         }
     };
 
+    const handleExportCSV = () => {
+        // 1. Define Headers
+        const headers = ['Name,Category,Price,Cost,Stock,Unit,SKU,Barcode'];
+        
+        // 2. Map Data to CSV Rows
+        const rows = products.map(p => {
+            const cleanName = p.name.replace(/"/g, '""');
+            return `"${cleanName}",${p.category},${p.price},${p.cost || 0},${p.stock},${p.unit || ''},${p.sku},${p.barcode || ''}`;
+        });
+
+        // 3. Combine
+        const csvContent = [headers, ...rows].join('\n');
+
+        // 4. Create Blob and Download Link
+        const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.setAttribute('href', url);
+        link.setAttribute('download', `products_export_${new Date().toISOString().split('T')[0]}.csv`);
+        link.style.visibility = 'hidden';
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+    };
+
     const handleImport = (rawText: string) => {
         // Simple CSV Parser simulation
         const lines = rawText.split('\n').filter(l => l.trim() !== '');
@@ -270,9 +296,9 @@ const CatalogView = ({ tenant, products, setProducts }: { tenant: Tenant, produc
                     price: parseFloat(cols[2]) || 0,
                     cost: parseFloat(cols[3]) || 0,
                     stock: parseInt(cols[4]) || 0,
-                    sku: cols[5]?.trim() || `SKU-${Math.floor(Math.random()*10000)}`,
-                    barcode: cols[6]?.trim(),
-                    unit: cols[7]?.trim() || 'pcs',
+                    unit: cols[5]?.trim() || 'pcs',
+                    sku: cols[6]?.trim() || `SKU-${Math.floor(Math.random()*10000)}`,
+                    barcode: cols[7]?.trim(),
                     imageUrl: 'https://via.placeholder.com/150'
                 });
             }
@@ -293,8 +319,8 @@ const CatalogView = ({ tenant, products, setProducts }: { tenant: Tenant, produc
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 <div className="bg-white p-4 rounded-xl border border-gray-200 shadow-sm flex items-center justify-between">
                     <div>
-                        <p className="text-gray-500 text-xs uppercase font-bold">Total Inventory Value</p>
-                        <p className="text-2xl font-bold text-indigo-700">{tenant.currency}{totalStockValue.toLocaleString()}</p>
+                        <p className="text-gray-500 text-xs uppercase font-bold">Total Inventory Value (Cost)</p>
+                        <p className="text-2xl font-bold text-indigo-700">{tenant.currency}{totalStockValue.toLocaleString(undefined, {minimumFractionDigits: 0, maximumFractionDigits: 0})}</p>
                     </div>
                     <div className="p-3 bg-indigo-50 rounded-lg"><DollarSign className="text-indigo-600" size={20}/></div>
                 </div>
@@ -317,6 +343,12 @@ const CatalogView = ({ tenant, products, setProducts }: { tenant: Tenant, produc
             <div className="flex justify-between items-center">
                 <h2 className="text-xl font-bold text-gray-900">Product Catalog</h2>
                 <div className="flex space-x-3">
+                    <button 
+                        onClick={handleExportCSV}
+                        className="bg-white border border-gray-300 text-gray-700 px-4 py-2 rounded-lg text-sm font-bold hover:bg-gray-50 flex items-center shadow-sm"
+                    >
+                        <Download size={16} className="mr-2 text-blue-600"/> Export CSV
+                    </button>
                     <button 
                         onClick={() => setIsImportModalOpen(true)}
                         className="bg-white border border-gray-300 text-gray-700 px-4 py-2 rounded-lg text-sm font-bold hover:bg-gray-50 flex items-center shadow-sm"
@@ -421,14 +453,35 @@ const CatalogView = ({ tenant, products, setProducts }: { tenant: Tenant, produc
                             <button onClick={() => setIsImportModalOpen(false)}><X size={20} className="text-gray-400" /></button>
                         </div>
                         
+                        <div className="mb-4">
+                            <label className="block text-sm font-medium text-gray-700 mb-2">Upload CSV File</label>
+                            <input 
+                                type="file" 
+                                accept=".csv"
+                                className="w-full border border-gray-300 rounded-lg p-2 text-sm"
+                                onChange={(e) => {
+                                    const file = e.target.files?.[0];
+                                    if (file) {
+                                        const reader = new FileReader();
+                                        reader.onload = (e) => {
+                                            const text = e.target?.result as string;
+                                            (document.getElementById('csvInput') as HTMLTextAreaElement).value = text;
+                                        };
+                                        reader.readAsText(file);
+                                    }
+                                }}
+                            />
+                        </div>
+
+                        <p className="text-xs text-gray-500 mb-2 font-bold uppercase">Or Paste CSV Data Below:</p>
                         <textarea 
                             className="w-full h-32 border border-gray-300 rounded-lg p-3 text-xs font-mono mb-4"
-                            placeholder={`Name,Category,Price,Cost,Stock,SKU,Barcode,Unit\nMilk,Dairy,3000,2500,50,MK-01,12345678,bottle`}
+                            placeholder={`Name,Category,Price,Cost,Stock,Unit,SKU,Barcode\nMilk,Dairy,3000,2500,50,bottle,MK-01,12345678`}
                             id="csvInput"
                         ></textarea>
 
                         <div className="mt-4 flex justify-between items-center text-sm text-gray-500 bg-blue-50 p-3 rounded-lg">
-                            <span className="flex items-center"><FileSpreadsheet size={16} className="mr-2 text-blue-600"/> CSV Format Required</span>
+                            <span className="flex items-center"><FileSpreadsheet size={16} className="mr-2 text-blue-600"/> CSV Headers: Name,Category,Price,Cost,Stock,Unit,SKU,Barcode</span>
                         </div>
                         <div className="mt-6 flex justify-end gap-3">
                             <button onClick={() => setIsImportModalOpen(false)} className="px-4 py-2 text-gray-600 hover:bg-gray-100 rounded-lg text-sm font-medium">Cancel</button>
@@ -466,7 +519,7 @@ const AddProductModal = ({ tenant, product, onClose, onSave }: { tenant: Tenant,
     });
 
     const categories = ['Hardware', 'Tools', 'Paint', 'Electrical', 'Produce', 'Dairy', 'Bakery', 'General', 'Clothing', 'Electronics'];
-    const units = ['pcs', 'kg', 'g', 'L', 'ml', 'box', 'pack', 'bottle', 'can', 'm', 'set'];
+    const units = ['pcs', 'kg', 'g', 'L', 'ml', 'box', 'pack', 'bottle', 'can', 'm', 'set', 'pair', 'bag', 'roll'];
 
     const handleSubmit = () => {
         if (!formData.name || !formData.price) return alert('Name and Price are required');
@@ -532,13 +585,18 @@ const AddProductModal = ({ tenant, product, onClose, onSave }: { tenant: Tenant,
                         </div>
                         <div>
                              <label className="block text-sm font-medium text-gray-700 mb-1">Unit Measure</label>
-                             <select 
-                                className="w-full border border-gray-300 rounded-lg p-2 text-sm"
-                                value={formData.unit}
-                                onChange={e => setFormData({...formData, unit: e.target.value})}
-                             >
-                                {units.map(u => <option key={u} value={u}>{u}</option>)}
-                             </select>
+                             <div className="relative">
+                                <input 
+                                    list="units"
+                                    className="w-full border border-gray-300 rounded-lg p-2 text-sm"
+                                    placeholder="Select or Type..."
+                                    value={formData.unit}
+                                    onChange={e => setFormData({...formData, unit: e.target.value})}
+                                />
+                                <datalist id="units">
+                                    {units.map(u => <option key={u} value={u} />)}
+                                </datalist>
+                             </div>
                         </div>
                     </div>
                     

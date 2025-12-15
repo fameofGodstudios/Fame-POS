@@ -171,9 +171,19 @@ export const PosTerminal: React.FC<PosProps> = ({ tenant, user }) => {
   // --- ACTIONS ---
 
   const addToCart = (product: Product) => {
+    // Check if out of stock
+    if (product.stock <= 0) {
+        alert("Item is out of stock!");
+        return;
+    }
+
     setCart(prev => {
       const existing = prev.find(item => item.id === product.id);
       if (existing) {
+        if (existing.quantity >= product.stock) {
+            alert("Cannot add more than available stock.");
+            return prev;
+        }
         return prev.map(item => item.id === product.id ? { ...item, quantity: item.quantity + 1 } : item);
       }
       return [...prev, { ...product, quantity: 1, discount: 0, discountType: 'percent', isDiscountOpen: false }];
@@ -216,7 +226,21 @@ export const PosTerminal: React.FC<PosProps> = ({ tenant, user }) => {
   const handleCheckout = (method: string, amountTendered?: number) => {
     setIsProcessing(true);
     
-    // Update Shift Data
+    // 1. Update Stock Logic
+    const updatedProducts = allProducts.map(p => {
+        const cartItem = cart.find(c => c.id === p.id);
+        if (cartItem) {
+            // Subtract stock, ensure it doesn't go below zero
+            return { ...p, stock: Math.max(0, p.stock - cartItem.quantity) };
+        }
+        return p;
+    });
+
+    // 2. Persist Stock to Storage and State
+    setAllProducts(updatedProducts);
+    localStorage.setItem('app_products', JSON.stringify(updatedProducts));
+
+    // 3. Update Shift Data
     if (shift) {
         const newShift = { ...shift };
         newShift.totalSales += finalTotalBase;
@@ -623,8 +647,8 @@ const ProductCard = ({ product, symbol, price, onAdd }: any) => (
     >
         <div className="aspect-square bg-gray-100 rounded-lg mb-3 overflow-hidden relative">
             <img src={product.imageUrl} alt={product.name} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" />
-            <div className="absolute top-1 right-1 bg-white/90 px-1.5 py-0.5 rounded text-[10px] font-bold text-gray-600">
-                {product.stock}
+            <div className={`absolute top-1 right-1 px-1.5 py-0.5 rounded text-[10px] font-bold ${product.stock <= 5 ? 'bg-red-500 text-white' : 'bg-white/90 text-gray-600'}`}>
+                {product.stock} left
             </div>
         </div>
         <h4 className="font-semibold text-gray-800 text-sm line-clamp-2 leading-tight flex-1">{product.name}</h4>
