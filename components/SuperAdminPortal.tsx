@@ -469,7 +469,7 @@ const MarketingCMS = () => {
     setContent({ ...content, features: newFeatures });
   };
 
-  const updatePricing = (index: number, field: string, value: string) => {
+  const updatePricing = (index: number, field: string, value: string | string[]) => {
     const newPricing = [...content.pricing];
     (newPricing[index] as any)[field] = value;
     setContent({ ...content, pricing: newPricing });

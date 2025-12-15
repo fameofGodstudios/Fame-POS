@@ -1,4 +1,5 @@
 
+
 import React, { useState, useMemo, useEffect } from 'react';
 import { Tenant, User, Product, CartItem, Customer, Shift } from '../types';
 import { MOCK_PRODUCTS, MOCK_CUSTOMERS } from '../constants';
@@ -73,6 +74,25 @@ export const PosTerminal: React.FC<PosProps> = ({ tenant, user }) => {
   const [customerSearch, setCustomerSearch] = useState('');
   const [showCustomerDropdown, setShowCustomerDropdown] = useState(false);
 
+  // --- DATA SYNC ---
+  // Load products from LocalStorage (if Admin added any) or fallback to MOCK
+  const [allProducts, setAllProducts] = useState<Product[]>([]);
+
+  useEffect(() => {
+      const loadProducts = () => {
+          const saved = localStorage.getItem('app_products');
+          if (saved) {
+              setAllProducts(JSON.parse(saved));
+          } else {
+              setAllProducts(MOCK_PRODUCTS);
+          }
+      };
+      loadProducts();
+      // Simple poll to check for updates every few seconds if admin updates in another tab
+      const interval = setInterval(loadProducts, 2000);
+      return () => clearInterval(interval);
+  }, []);
+
   // --- EFFECTS ---
 
   // Initialize Shift State from LocalStorage
@@ -131,12 +151,17 @@ export const PosTerminal: React.FC<PosProps> = ({ tenant, user }) => {
 
   // --- DATA ---
 
-  const products = useMemo(() => MOCK_PRODUCTS.filter(p => p.tenantId === tenant.id), [tenant.id]);
+  const products = useMemo(() => allProducts.filter(p => p.tenantId === tenant.id), [tenant.id, allProducts]);
   const customers = useMemo(() => MOCK_CUSTOMERS.filter(c => c.tenantId === tenant.id), [tenant.id]);
 
   const filteredProducts = products.filter(p => {
     const sanitizedSearch = searchTerm.toLowerCase().replace(/[^\w\s-]/g, ''); // Simple sanitization
-    const matchesSearch = p.name.toLowerCase().includes(sanitizedSearch) || p.sku.toLowerCase().includes(sanitizedSearch);
+    // Support searching by Barcode, SKU, or Name
+    const matchesSearch = p.name.toLowerCase().includes(sanitizedSearch) || 
+                          p.sku.toLowerCase().includes(sanitizedSearch) ||
+                          (p as any).barcode?.includes(sanitizedSearch); // Handle extended product field
+    
+    // If search matches a barcode exactly, we might want to auto-add, but for now just filter
     const matchesCategory = selectedCategory === 'All' || p.category === selectedCategory;
     return matchesSearch && matchesCategory;
   });
@@ -858,3 +883,4 @@ const ShiftSummaryModal = ({ shift, symbol, tenant, onClose, onCloseShift }: any
         </div>
     );
 }
+

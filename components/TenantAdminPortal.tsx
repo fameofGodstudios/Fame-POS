@@ -1,5 +1,6 @@
 
-import React, { useState } from 'react';
+
+import React, { useState, useEffect } from 'react';
 import { Tenant, User, Product, Branch, Supplier, Notification, StockTransfer, UserRole, PurchaseOrder, ProductVariant, InventoryLevel } from '../types';
 import { MOCK_PRODUCTS, MOCK_SALES, MOCK_BRANCHES, SAMPLE_USERS, MOCK_SUPPLIERS, MOCK_NOTIFICATIONS, MOCK_INVENTORY_LEVELS, MOCK_TRANSFERS, MOCK_PURCHASE_ORDERS, MOCK_VARIANTS } from '../constants';
 import { AnalyticsModule } from './AnalyticsModule'; 
@@ -12,7 +13,7 @@ import {
   Download, Printer, DollarSign, Trash2, Edit2, Shield, X, 
   Clipboard, ArrowRightLeft, ShoppingCart, Layers, CheckCircle,
   Save, Receipt, Mail, Phone, Globe, ChevronRight, Box, UserCheck, Calendar,
-  FileSpreadsheet, Upload, Eye, CheckSquare, XCircle
+  FileSpreadsheet, Upload, Eye, CheckSquare, XCircle, Scan, Tag, Scale
 } from 'lucide-react';
 
 interface TenantAdminProps {
@@ -164,6 +165,18 @@ const DashboardOverview = ({ tenant, setActiveTab }: { tenant: Tenant, setActive
 
 const InventoryModule = ({ tenant }: { tenant: Tenant }) => {
    const [subTab, setSubTab] = useState<InventoryTab>('catalog');
+   
+   // State for Products (Initialized from LocalStorage if available, else Mock)
+   const [products, setProducts] = useState<Product[]>(() => {
+       const saved = localStorage.getItem('app_products');
+       if (saved) return JSON.parse(saved);
+       return MOCK_PRODUCTS.filter(p => p.tenantId === tenant.id);
+   });
+
+   // Persist to LocalStorage whenever products change
+   useEffect(() => {
+       localStorage.setItem('app_products', JSON.stringify(products));
+   }, [products]);
 
    return (
       <div className="flex flex-col lg:flex-row gap-6">
@@ -185,7 +198,13 @@ const InventoryModule = ({ tenant }: { tenant: Tenant }) => {
 
          {/* Content Area */}
          <div className="flex-1">
-             {subTab === 'catalog' && <CatalogView tenant={tenant} />}
+             {subTab === 'catalog' && (
+                <CatalogView 
+                    tenant={tenant} 
+                    products={products} 
+                    setProducts={setProducts} 
+                />
+             )}
              {subTab === 'stock' && <StockLevelView tenant={tenant} />}
              {subTab === 'transfers' && <TransferView tenant={tenant} />}
              {subTab === 'purchasing' && <PurchasingView tenant={tenant} />}
@@ -195,17 +214,106 @@ const InventoryModule = ({ tenant }: { tenant: Tenant }) => {
    );
 };
 
-const CatalogView = ({ tenant }: { tenant: Tenant }) => {
+interface ExtendedProduct extends Product {
+    barcode?: string;
+    unit?: string;
+    batchNumber?: string;
+    supplier?: string;
+}
+
+const CatalogView = ({ tenant, products, setProducts }: { tenant: Tenant, products: ExtendedProduct[], setProducts: any }) => {
     const [searchTerm, setSearchTerm] = useState('');
     const [isAddModalOpen, setIsAddModalOpen] = useState(false);
     const [isImportModalOpen, setIsImportModalOpen] = useState(false);
+    const [editingProduct, setEditingProduct] = useState<ExtendedProduct | null>(null);
 
-    // ... filtering logic ...
-    const products = MOCK_PRODUCTS.filter(p => p.tenantId === tenant.id);
-    const filtered = products.filter(p => p.name.toLowerCase().includes(searchTerm.toLowerCase()) || p.sku.includes(searchTerm));
+    const filtered = products.filter(p => 
+        p.name.toLowerCase().includes(searchTerm.toLowerCase()) || 
+        p.sku.toLowerCase().includes(searchTerm.toLowerCase()) ||
+        (p.barcode && p.barcode.includes(searchTerm))
+    );
+
+    const totalStockValue = products.reduce((sum, p) => sum + ((p.cost || 0) * p.stock), 0);
+    const totalItems = products.length;
+    const totalQty = products.reduce((sum, p) => sum + p.stock, 0);
+
+    const handleSaveProduct = (product: ExtendedProduct) => {
+        if (editingProduct) {
+            setProducts(products.map(p => p.id === product.id ? product : p));
+        } else {
+            setProducts([product, ...products]);
+        }
+        setIsAddModalOpen(false);
+        setEditingProduct(null);
+    };
+
+    const handleDeleteProduct = (id: string) => {
+        if (window.confirm("Are you sure you want to delete this product?")) {
+            setProducts(products.filter(p => p.id !== id));
+        }
+    };
+
+    const handleImport = (rawText: string) => {
+        // Simple CSV Parser simulation
+        const lines = rawText.split('\n').filter(l => l.trim() !== '');
+        const newProducts: ExtendedProduct[] = [];
+        
+        lines.forEach((line, idx) => {
+            if (idx === 0) return; // Skip header
+            const cols = line.split(',');
+            if (cols.length >= 3) {
+                newProducts.push({
+                    id: `imp-${Date.now()}-${idx}`,
+                    tenantId: tenant.id,
+                    name: cols[0]?.trim() || 'Imported Item',
+                    category: cols[1]?.trim() || 'General',
+                    price: parseFloat(cols[2]) || 0,
+                    cost: parseFloat(cols[3]) || 0,
+                    stock: parseInt(cols[4]) || 0,
+                    sku: cols[5]?.trim() || `SKU-${Math.floor(Math.random()*10000)}`,
+                    barcode: cols[6]?.trim(),
+                    unit: cols[7]?.trim() || 'pcs',
+                    imageUrl: 'https://via.placeholder.com/150'
+                });
+            }
+        });
+
+        if (newProducts.length > 0) {
+            setProducts([...newProducts, ...products]);
+            alert(`Successfully imported ${newProducts.length} products.`);
+            setIsImportModalOpen(false);
+        } else {
+            alert("Could not parse CSV data. Please check format.");
+        }
+    };
 
     return (
         <div className="space-y-6">
+            {/* Value Dashboard */}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div className="bg-white p-4 rounded-xl border border-gray-200 shadow-sm flex items-center justify-between">
+                    <div>
+                        <p className="text-gray-500 text-xs uppercase font-bold">Total Inventory Value</p>
+                        <p className="text-2xl font-bold text-indigo-700">{tenant.currency}{totalStockValue.toLocaleString()}</p>
+                    </div>
+                    <div className="p-3 bg-indigo-50 rounded-lg"><DollarSign className="text-indigo-600" size={20}/></div>
+                </div>
+                <div className="bg-white p-4 rounded-xl border border-gray-200 shadow-sm flex items-center justify-between">
+                    <div>
+                        <p className="text-gray-500 text-xs uppercase font-bold">Total Products</p>
+                        <p className="text-2xl font-bold text-gray-900">{totalItems}</p>
+                    </div>
+                    <div className="p-3 bg-blue-50 rounded-lg"><Tag className="text-blue-600" size={20}/></div>
+                </div>
+                <div className="bg-white p-4 rounded-xl border border-gray-200 shadow-sm flex items-center justify-between">
+                    <div>
+                        <p className="text-gray-500 text-xs uppercase font-bold">Stock Quantity</p>
+                        <p className="text-2xl font-bold text-gray-900">{totalQty}</p>
+                    </div>
+                    <div className="p-3 bg-green-50 rounded-lg"><Box className="text-green-600" size={20}/></div>
+                </div>
+            </div>
+
             <div className="flex justify-between items-center">
                 <h2 className="text-xl font-bold text-gray-900">Product Catalog</h2>
                 <div className="flex space-x-3">
@@ -216,7 +324,7 @@ const CatalogView = ({ tenant }: { tenant: Tenant }) => {
                         <FileSpreadsheet size={16} className="mr-2 text-green-600"/> Import Excel
                     </button>
                     <button 
-                        onClick={() => setIsAddModalOpen(true)}
+                        onClick={() => { setEditingProduct(null); setIsAddModalOpen(true); }}
                         className="bg-indigo-600 text-white px-4 py-2 rounded-lg text-sm font-bold hover:bg-indigo-700 flex items-center shadow-sm shadow-indigo-200"
                     >
                         <Plus size={16} className="mr-2"/> Add Product
@@ -231,7 +339,7 @@ const CatalogView = ({ tenant }: { tenant: Tenant }) => {
                          <input 
                             type="text" 
                             className="w-full pl-10 pr-4 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" 
-                            placeholder="Search by name, SKU..."
+                            placeholder="Search by name, SKU, Barcode..."
                             value={searchTerm}
                             onChange={e => setSearchTerm(e.target.value)}
                          />
@@ -241,9 +349,10 @@ const CatalogView = ({ tenant }: { tenant: Tenant }) => {
                     <thead className="bg-gray-50">
                         <tr>
                             <th className="px-6 py-3 text-left font-medium text-gray-500 uppercase">Product</th>
+                            <th className="px-6 py-3 text-left font-medium text-gray-500 uppercase">Details</th>
                             <th className="px-6 py-3 text-left font-medium text-gray-500 uppercase">Category</th>
                             <th className="px-6 py-3 text-left font-medium text-gray-500 uppercase">Cost / Price</th>
-                            <th className="px-6 py-3 text-left font-medium text-gray-500 uppercase">Variants</th>
+                            <th className="px-6 py-3 text-left font-medium text-gray-500 uppercase">Stock</th>
                             <th className="px-6 py-3 text-right font-medium text-gray-500 uppercase">Action</th>
                         </tr>
                     </thead>
@@ -254,20 +363,38 @@ const CatalogView = ({ tenant }: { tenant: Tenant }) => {
                                     <div className="font-bold text-gray-900">{p.name}</div>
                                     <div className="text-xs text-gray-500 font-mono">SKU: {p.sku}</div>
                                 </td>
-                                <td className="px-6 py-4 text-gray-600">{p.category}</td>
                                 <td className="px-6 py-4">
-                                    <div className="text-gray-900">{tenant.currency}{p.price.toLocaleString()}</div>
+                                    <div className="flex flex-col text-xs text-gray-600">
+                                        {p.barcode && <span className="flex items-center"><Scan size={10} className="mr-1"/> {p.barcode}</span>}
+                                        {p.unit && <span className="flex items-center"><Scale size={10} className="mr-1"/> {p.unit}</span>}
+                                        {p.batchNumber && <span className="flex items-center"><Box size={10} className="mr-1"/> Batch: {p.batchNumber}</span>}
+                                    </div>
+                                </td>
+                                <td className="px-6 py-4 text-gray-600">
+                                    <span className="bg-gray-100 text-gray-700 px-2 py-1 rounded text-xs">{p.category}</span>
+                                </td>
+                                <td className="px-6 py-4">
+                                    <div className="text-gray-900 font-bold">{tenant.currency}{p.price.toLocaleString()}</div>
                                     <div className="text-xs text-gray-500">Cost: {tenant.currency}{p.cost?.toLocaleString()}</div>
                                 </td>
                                 <td className="px-6 py-4">
-                                    {p.hasVariants ? (
-                                        <span className="bg-blue-100 text-blue-800 text-xs px-2 py-0.5 rounded-full font-medium">Multiple</span>
-                                    ) : (
-                                        <span className="text-gray-400 text-xs">Standard</span>
-                                    )}
+                                    <div className="font-mono">{p.stock} {p.unit || ''}</div>
                                 </td>
                                 <td className="px-6 py-4 text-right">
-                                    <button className="text-gray-400 hover:text-indigo-600"><Edit2 size={16}/></button>
+                                    <div className="flex justify-end gap-2">
+                                        <button 
+                                            onClick={() => { setEditingProduct(p); setIsAddModalOpen(true); }}
+                                            className="p-1 text-gray-400 hover:text-indigo-600 hover:bg-indigo-50 rounded"
+                                        >
+                                            <Edit2 size={16}/>
+                                        </button>
+                                        <button 
+                                            onClick={() => handleDeleteProduct(p.id)}
+                                            className="p-1 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded"
+                                        >
+                                            <Trash2 size={16}/>
+                                        </button>
+                                    </div>
                                 </td>
                             </tr>
                         ))}
@@ -276,7 +403,14 @@ const CatalogView = ({ tenant }: { tenant: Tenant }) => {
             </div>
 
             {/* Add Product Modal */}
-            {isAddModalOpen && <AddProductModal tenant={tenant} onClose={() => setIsAddModalOpen(false)} />}
+            {isAddModalOpen && (
+                <AddProductModal 
+                    tenant={tenant} 
+                    product={editingProduct}
+                    onClose={() => setIsAddModalOpen(false)} 
+                    onSave={handleSaveProduct}
+                />
+            )}
 
             {/* Import Modal */}
             {isImportModalOpen && (
@@ -286,21 +420,22 @@ const CatalogView = ({ tenant }: { tenant: Tenant }) => {
                             <h3 className="text-lg font-bold text-gray-900">Bulk Import Products</h3>
                             <button onClick={() => setIsImportModalOpen(false)}><X size={20} className="text-gray-400" /></button>
                         </div>
-                        <div className="border-2 border-dashed border-gray-300 rounded-xl p-8 text-center bg-gray-50 hover:bg-gray-100 transition-colors cursor-pointer">
-                            <Upload className="mx-auto h-12 w-12 text-gray-400" />
-                            <p className="mt-2 text-sm text-gray-600 font-medium">Click to upload .CSV or .XLSX</p>
-                            <p className="text-xs text-gray-500 mt-1">or drag and drop file here</p>
-                        </div>
+                        
+                        <textarea 
+                            className="w-full h-32 border border-gray-300 rounded-lg p-3 text-xs font-mono mb-4"
+                            placeholder={`Name,Category,Price,Cost,Stock,SKU,Barcode,Unit\nMilk,Dairy,3000,2500,50,MK-01,12345678,bottle`}
+                            id="csvInput"
+                        ></textarea>
+
                         <div className="mt-4 flex justify-between items-center text-sm text-gray-500 bg-blue-50 p-3 rounded-lg">
-                            <span className="flex items-center"><FileSpreadsheet size={16} className="mr-2 text-blue-600"/> Template.csv</span>
-                            <button className="text-blue-600 font-bold hover:underline">Download</button>
+                            <span className="flex items-center"><FileSpreadsheet size={16} className="mr-2 text-blue-600"/> CSV Format Required</span>
                         </div>
                         <div className="mt-6 flex justify-end gap-3">
                             <button onClick={() => setIsImportModalOpen(false)} className="px-4 py-2 text-gray-600 hover:bg-gray-100 rounded-lg text-sm font-medium">Cancel</button>
                             <button 
                                 onClick={() => { 
-                                    alert('Simulated Import: 45 Products added successfully.'); 
-                                    setIsImportModalOpen(false); 
+                                    const val = (document.getElementById('csvInput') as HTMLTextAreaElement).value;
+                                    handleImport(val);
                                 }}
                                 className="px-4 py-2 bg-indigo-600 text-white rounded-lg text-sm font-medium hover:bg-indigo-700 shadow-sm"
                             >
@@ -314,102 +449,190 @@ const CatalogView = ({ tenant }: { tenant: Tenant }) => {
     );
 };
 
-const AddProductModal = ({ tenant, onClose }: any) => {
-    const [hasVariants, setHasVariants] = useState(false);
-    const [variants, setVariants] = useState([{ name: '', priceMod: 0, sku: '' }]);
-    
+const AddProductModal = ({ tenant, product, onClose, onSave }: { tenant: Tenant, product: ExtendedProduct | null, onClose: () => void, onSave: (p: ExtendedProduct) => void }) => {
+    const [formData, setFormData] = useState<Partial<ExtendedProduct>>({
+        name: '',
+        category: '',
+        price: 0,
+        cost: 0,
+        stock: 0,
+        sku: '',
+        barcode: '',
+        unit: 'pcs',
+        batchNumber: '',
+        supplierId: '',
+        hasVariants: false,
+        ...product
+    });
+
+    const categories = ['Hardware', 'Tools', 'Paint', 'Electrical', 'Produce', 'Dairy', 'Bakery', 'General', 'Clothing', 'Electronics'];
+    const units = ['pcs', 'kg', 'g', 'L', 'ml', 'box', 'pack', 'bottle', 'can', 'm', 'set'];
+
+    const handleSubmit = () => {
+        if (!formData.name || !formData.price) return alert('Name and Price are required');
+        
+        const newProduct: ExtendedProduct = {
+            id: product?.id || `prod_${Date.now()}`,
+            tenantId: tenant.id,
+            name: formData.name!,
+            category: formData.category || 'General',
+            price: Number(formData.price),
+            cost: Number(formData.cost),
+            stock: Number(formData.stock),
+            sku: formData.sku || `SKU-${Date.now()}`,
+            barcode: formData.barcode,
+            unit: formData.unit,
+            batchNumber: formData.batchNumber,
+            supplierId: formData.supplierId,
+            imageUrl: 'https://via.placeholder.com/150',
+            hasVariants: formData.hasVariants
+        };
+        
+        onSave(newProduct);
+    };
+
+    const generateBarcode = () => {
+        setFormData({ ...formData, barcode: Math.floor(100000000000 + Math.random() * 900000000000).toString() });
+    };
+
     return (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
             <div className="bg-white w-full max-w-2xl rounded-xl shadow-2xl flex flex-col max-h-[90vh]">
                 <div className="p-6 border-b border-gray-200 flex justify-between items-center">
-                    <h3 className="text-xl font-bold text-gray-900">Add New Product</h3>
+                    <h3 className="text-xl font-bold text-gray-900">{product ? 'Edit Product' : 'Add New Product'}</h3>
                     <button onClick={onClose}><X size={20} className="text-gray-400 hover:text-gray-600" /></button>
                 </div>
                 <div className="flex-1 overflow-y-auto p-6 space-y-6">
+                    {/* Basic Info */}
                     <div className="grid grid-cols-2 gap-6">
-                        <div>
+                        <div className="col-span-2">
                             <label className="block text-sm font-medium text-gray-700 mb-1">Product Name</label>
-                            <input type="text" className="w-full border border-gray-300 rounded-lg p-2 text-sm" placeholder="e.g. Cotton T-Shirt" />
+                            <input 
+                                type="text" 
+                                className="w-full border border-gray-300 rounded-lg p-2 text-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none" 
+                                placeholder="e.g. Premium Cement" 
+                                value={formData.name}
+                                onChange={e => setFormData({...formData, name: e.target.value})}
+                            />
                         </div>
                         <div>
                              <label className="block text-sm font-medium text-gray-700 mb-1">Category</label>
-                             <select className="w-full border border-gray-300 rounded-lg p-2 text-sm">
-                                <option>Select Category...</option>
-                                <option>Tools</option>
-                                <option>Clothing</option>
+                             <div className="relative">
+                                 <input 
+                                    list="categories" 
+                                    className="w-full border border-gray-300 rounded-lg p-2 text-sm" 
+                                    placeholder="Select or Type..."
+                                    value={formData.category}
+                                    onChange={e => setFormData({...formData, category: e.target.value})}
+                                 />
+                                 <datalist id="categories">
+                                     {categories.map(c => <option key={c} value={c} />)}
+                                 </datalist>
+                             </div>
+                        </div>
+                        <div>
+                             <label className="block text-sm font-medium text-gray-700 mb-1">Unit Measure</label>
+                             <select 
+                                className="w-full border border-gray-300 rounded-lg p-2 text-sm"
+                                value={formData.unit}
+                                onChange={e => setFormData({...formData, unit: e.target.value})}
+                             >
+                                {units.map(u => <option key={u} value={u}>{u}</option>)}
                              </select>
                         </div>
                     </div>
                     
-                    <div className="grid grid-cols-3 gap-6">
+                    {/* Pricing */}
+                    <div className="grid grid-cols-3 gap-6 bg-gray-50 p-4 rounded-lg border border-gray-200">
                         <div>
-                             <label className="block text-sm font-medium text-gray-700 mb-1">Cost Price</label>
-                             <input type="number" className="w-full border border-gray-300 rounded-lg p-2 text-sm" placeholder="0.00" />
+                             <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Cost Price</label>
+                             <input 
+                                type="number" 
+                                className="w-full border border-gray-300 rounded-lg p-2 text-sm" 
+                                placeholder="0.00" 
+                                value={formData.cost}
+                                onChange={e => setFormData({...formData, cost: parseFloat(e.target.value)})}
+                             />
                         </div>
                         <div>
-                             <label className="block text-sm font-medium text-gray-700 mb-1">Selling Price</label>
-                             <input type="number" className="w-full border border-gray-300 rounded-lg p-2 text-sm" placeholder="0.00" />
+                             <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Selling Price</label>
+                             <input 
+                                type="number" 
+                                className="w-full border border-gray-300 rounded-lg p-2 text-sm font-bold text-gray-900" 
+                                placeholder="0.00" 
+                                value={formData.price}
+                                onChange={e => setFormData({...formData, price: parseFloat(e.target.value)})}
+                             />
                         </div>
                         <div>
-                             <label className="block text-sm font-medium text-gray-700 mb-1">Tax Rate %</label>
-                             <input type="number" className="w-full border border-gray-300 rounded-lg p-2 text-sm" placeholder="0" />
+                             <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Initial Stock</label>
+                             <input 
+                                type="number" 
+                                className="w-full border border-gray-300 rounded-lg p-2 text-sm bg-white" 
+                                placeholder="0" 
+                                value={formData.stock}
+                                onChange={e => setFormData({...formData, stock: parseInt(e.target.value)})}
+                             />
                         </div>
+                    </div>
+
+                    {/* Identifiers */}
+                    <div className="grid grid-cols-2 gap-6">
+                         <div>
+                             <label className="block text-sm font-medium text-gray-700 mb-1">Barcode</label>
+                             <div className="flex gap-2">
+                                 <input 
+                                    type="text" 
+                                    className="flex-1 border border-gray-300 rounded-lg p-2 text-sm" 
+                                    placeholder="Scan or Enter"
+                                    value={formData.barcode}
+                                    onChange={e => setFormData({...formData, barcode: e.target.value})}
+                                 />
+                                 <button onClick={generateBarcode} className="bg-gray-100 hover:bg-gray-200 p-2 rounded-lg border border-gray-300 text-gray-600" title="Simulate Scan">
+                                     <Scan size={18} />
+                                 </button>
+                             </div>
+                         </div>
+                         <div>
+                             <label className="block text-sm font-medium text-gray-700 mb-1">SKU / Item Code</label>
+                             <input 
+                                type="text" 
+                                className="w-full border border-gray-300 rounded-lg p-2 text-sm" 
+                                value={formData.sku}
+                                onChange={e => setFormData({...formData, sku: e.target.value})}
+                             />
+                         </div>
                     </div>
 
                     <div className="grid grid-cols-2 gap-6">
                          <div>
-                             <label className="block text-sm font-medium text-gray-700 mb-1">Base SKU</label>
-                             <input type="text" className="w-full border border-gray-300 rounded-lg p-2 text-sm" />
+                             <label className="block text-sm font-medium text-gray-700 mb-1">Batch Number</label>
+                             <input 
+                                type="text" 
+                                className="w-full border border-gray-300 rounded-lg p-2 text-sm" 
+                                placeholder="Optional"
+                                value={formData.batchNumber}
+                                onChange={e => setFormData({...formData, batchNumber: e.target.value})}
+                             />
                          </div>
                          <div>
                              <label className="block text-sm font-medium text-gray-700 mb-1">Supplier</label>
-                             <select className="w-full border border-gray-300 rounded-lg p-2 text-sm">
-                                {MOCK_SUPPLIERS.filter(s => s.tenantId === tenant.id).map(s => <option key={s.id}>{s.name}</option>)}
+                             <select 
+                                className="w-full border border-gray-300 rounded-lg p-2 text-sm"
+                                value={formData.supplierId}
+                                onChange={e => setFormData({...formData, supplierId: e.target.value})}
+                             >
+                                <option value="">Select Supplier</option>
+                                {MOCK_SUPPLIERS.filter(s => s.tenantId === tenant.id).map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
                              </select>
                          </div>
-                    </div>
-
-                     <div className="bg-yellow-50 p-4 rounded-lg border border-yellow-100">
-                        <div className="flex items-center mb-4">
-                            <input 
-                                type="checkbox" 
-                                id="hasVariants" 
-                                checked={hasVariants} 
-                                onChange={e => setHasVariants(e.target.checked)}
-                                className="w-4 h-4 text-indigo-600 rounded border-gray-300"
-                            />
-                            <label htmlFor="hasVariants" className="ml-2 text-sm font-bold text-gray-800">This product has variants (Size, Color, etc.)</label>
-                        </div>
-                        
-                        {hasVariants && (
-                            <div className="space-y-3 pl-6 border-l-2 border-yellow-200">
-                                {variants.map((v, idx) => (
-                                    <div key={idx} className="flex gap-2">
-                                        <input type="text" placeholder="Variant Name (e.g. Large - Red)" className="flex-1 border border-gray-300 rounded p-1.5 text-xs"/>
-                                        <input type="text" placeholder="SKU Suffix" className="w-24 border border-gray-300 rounded p-1.5 text-xs"/>
-                                        <input type="number" placeholder="+ Price" className="w-20 border border-gray-300 rounded p-1.5 text-xs"/>
-                                        <button className="text-red-500 hover:text-red-700"><Trash2 size={14}/></button>
-                                    </div>
-                                ))}
-                                <button onClick={() => setVariants([...variants, {name:'',priceMod:0, sku:''}])} className="text-xs text-indigo-600 font-bold hover:underline">+ Add Variant Option</button>
-                            </div>
-                        )}
-                    </div>
-                    
-                    <div className="grid grid-cols-2 gap-6">
-                        <div>
-                             <label className="block text-sm font-medium text-gray-700 mb-1">Reorder Level (Alert)</label>
-                             <input type="number" className="w-full border border-gray-300 rounded-lg p-2 text-sm" placeholder="5" />
-                        </div>
-                        <div>
-                             <label className="block text-sm font-medium text-gray-700 mb-1">Expiry Tracking</label>
-                             <input type="date" className="w-full border border-gray-300 rounded-lg p-2 text-sm" />
-                        </div>
                     </div>
                 </div>
                 <div className="p-6 border-t border-gray-200 flex justify-end gap-3 bg-gray-50">
                     <button onClick={onClose} className="px-4 py-2 text-gray-600 hover:bg-gray-100 rounded-lg text-sm font-medium">Cancel</button>
-                    <button className="px-4 py-2 bg-indigo-600 text-white rounded-lg text-sm font-medium hover:bg-indigo-700">Save Product</button>
+                    <button onClick={handleSubmit} className="px-4 py-2 bg-indigo-600 text-white rounded-lg text-sm font-medium hover:bg-indigo-700 shadow-sm">
+                        {product ? 'Save Changes' : 'Create Product'}
+                    </button>
                 </div>
             </div>
         </div>
@@ -1536,3 +1759,4 @@ const ActivityItem = ({ text, time }: { text: string, time: string }) => (
      </div>
   </div>
 );
+
