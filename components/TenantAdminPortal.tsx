@@ -1,0 +1,1538 @@
+
+import React, { useState } from 'react';
+import { Tenant, User, Product, Branch, Supplier, Notification, StockTransfer, UserRole, PurchaseOrder, ProductVariant, InventoryLevel } from '../types';
+import { MOCK_PRODUCTS, MOCK_SALES, MOCK_BRANCHES, SAMPLE_USERS, MOCK_SUPPLIERS, MOCK_NOTIFICATIONS, MOCK_INVENTORY_LEVELS, MOCK_TRANSFERS, MOCK_PURCHASE_ORDERS, MOCK_VARIANTS } from '../constants';
+import { AnalyticsModule } from './AnalyticsModule'; 
+import { 
+  BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, LineChart, Line, PieChart, Pie, Cell, AreaChart, Area
+} from 'recharts';
+import { 
+  LayoutDashboard, Package, Users, FileText, Settings, Bell, 
+  TrendingUp, AlertTriangle, Plus, Search, MapPin, Truck, 
+  Download, Printer, DollarSign, Trash2, Edit2, Shield, X, 
+  Clipboard, ArrowRightLeft, ShoppingCart, Layers, CheckCircle,
+  Save, Receipt, Mail, Phone, Globe, ChevronRight, Box, UserCheck, Calendar,
+  FileSpreadsheet, Upload, Eye, CheckSquare, XCircle
+} from 'lucide-react';
+
+interface TenantAdminProps {
+  tenant: Tenant;
+  user: User;
+}
+
+type TabType = 'overview' | 'products' | 'team' | 'reports' | 'settings' | 'notifications';
+type InventoryTab = 'catalog' | 'stock' | 'transfers' | 'purchasing' | 'suppliers';
+
+export const TenantAdminPortal: React.FC<TenantAdminProps> = ({ tenant, user }) => {
+  const [activeTab, setActiveTab] = useState<TabType>('overview');
+
+  return (
+    <div className="min-h-screen bg-gray-50 flex flex-col">
+      {/* Top Bar */}
+      <div className="bg-white border-b border-gray-200 px-6 py-4 flex justify-between items-center sticky top-0 z-10 shadow-sm">
+        <div>
+          <h1 className="text-2xl font-bold text-gray-900">{tenant.name}</h1>
+          <p className="text-sm text-gray-500">Admin Console</p>
+        </div>
+        <div className="flex items-center space-x-4">
+          <button 
+            onClick={() => setActiveTab('notifications')}
+            className={`relative p-2 rounded-full hover:bg-gray-100 transition-colors ${activeTab === 'notifications' ? 'bg-indigo-50 text-indigo-600' : 'text-gray-500'}`}
+          >
+            <Bell size={20} />
+            {MOCK_NOTIFICATIONS.filter(n => !n.read && n.tenantId === tenant.id).length > 0 && (
+              <span className="absolute top-1.5 right-1.5 w-2.5 h-2.5 bg-red-500 rounded-full border-2 border-white"></span>
+            )}
+          </button>
+        </div>
+      </div>
+
+      {/* Navigation Tabs */}
+      <div className="bg-white border-b border-gray-200 px-6 overflow-x-auto">
+        <nav className="flex space-x-6 min-w-max">
+          <NavTab id="overview" label="Overview" icon={<LayoutDashboard size={18}/>} active={activeTab} onClick={setActiveTab} />
+          <NavTab id="products" label="Products & Inventory" icon={<Package size={18}/>} active={activeTab} onClick={setActiveTab} />
+          <NavTab id="team" label="Team & Branches" icon={<Users size={18}/>} active={activeTab} onClick={setActiveTab} />
+          <NavTab id="reports" label="Analytics & Reports" icon={<FileText size={18}/>} active={activeTab} onClick={setActiveTab} />
+          <NavTab id="settings" label="Settings" icon={<Settings size={18}/>} active={activeTab} onClick={setActiveTab} />
+        </nav>
+      </div>
+
+      {/* Main Content */}
+      <div className="flex-1 p-6 overflow-y-auto">
+        <div className="max-w-7xl mx-auto">
+          {activeTab === 'overview' && <DashboardOverview tenant={tenant} setActiveTab={setActiveTab} />}
+          {activeTab === 'products' && <InventoryModule tenant={tenant} />}
+          {activeTab === 'team' && <TeamManagement tenant={tenant} />}
+          {activeTab === 'reports' && <AnalyticsModule tenant={tenant} />}
+          {activeTab === 'settings' && <SettingsConfig tenant={tenant} />}
+          {activeTab === 'notifications' && <NotificationsCenter tenant={tenant} />}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+const DashboardOverview = ({ tenant, setActiveTab }: { tenant: Tenant, setActiveTab: (t: TabType) => void }) => {
+  const products = MOCK_PRODUCTS.filter(p => p.tenantId === tenant.id);
+  const lowStockProducts = products.filter(p => p.stock <= (p.minStockLevel || 5));
+  const totalSales = MOCK_SALES.filter(s => s.tenantId === tenant.id).reduce((acc, curr) => acc + curr.total, 0);
+
+  // Mock Trend Data
+  const trendData = [
+    { name: 'Mon', value: 1200000 }, { name: 'Tue', value: 1900000 }, { name: 'Wed', value: 1500000 },
+    { name: 'Thu', value: 2100000 }, { name: 'Fri', value: 2800000 }, { name: 'Sat', value: 3200000 }, { name: 'Sun', value: 2400000 },
+  ];
+
+  return (
+    <div className="space-y-6">
+      <div className="flex justify-between items-center">
+         <h2 className="text-xl font-bold text-gray-800">Business Snapshot</h2>
+         <div className="flex space-x-2">
+            <button onClick={() => window.print()} className="flex items-center space-x-2 px-3 py-2 bg-white border border-gray-200 rounded-lg text-sm font-medium text-gray-600 hover:bg-gray-50">
+               <Printer size={16} /> <span>Print</span>
+            </button>
+            <button className="flex items-center space-x-2 px-3 py-2 bg-indigo-600 border border-transparent rounded-lg text-sm font-medium text-white hover:bg-indigo-700 shadow-sm">
+               <Download size={16} /> <span>Export</span>
+            </button>
+         </div>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
+        <StatCard title="Total Revenue" value={`${tenant.currency}${totalSales.toLocaleString()}`} icon={<DollarSign className="text-emerald-500" />} color="bg-emerald-50" />
+        <StatCard title="Low Stock Items" value={lowStockProducts.length.toString()} icon={<AlertTriangle className="text-orange-500" />} color="bg-orange-50" />
+        <StatCard title="Active Staff" value="5" icon={<Users className="text-blue-500" />} color="bg-blue-50" />
+        <StatCard title="Total Products" value={products.length.toString()} icon={<Package className="text-purple-500" />} color="bg-purple-50" />
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+         {/* Sales Chart */}
+         <div className="lg:col-span-2 bg-white p-6 rounded-xl shadow-sm border border-gray-200">
+            <h3 className="font-bold text-gray-800 mb-4">Weekly Sales Trend</h3>
+            <div className="h-64">
+               <ResponsiveContainer width="100%" height="100%">
+                  <AreaChart data={trendData}>
+                     <defs>
+                        <linearGradient id="colorValue" x1="0" y1="0" x2="0" y2="1">
+                           <stop offset="5%" stopColor="#4f46e5" stopOpacity={0.1}/>
+                           <stop offset="95%" stopColor="#4f46e5" stopOpacity={0}/>
+                        </linearGradient>
+                     </defs>
+                     <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f3f4f6" />
+                     <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{fill: '#9ca3af', fontSize: 12}} />
+                     <YAxis axisLine={false} tickLine={false} tick={{fill: '#9ca3af', fontSize: 12}} />
+                     <Tooltip contentStyle={{borderRadius: '8px', border: 'none', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1)'}} />
+                     <Area type="monotone" dataKey="value" stroke="#4f46e5" fillOpacity={1} fill="url(#colorValue)" strokeWidth={2} />
+                  </AreaChart>
+               </ResponsiveContainer>
+            </div>
+         </div>
+
+         {/* Quick Actions & Recent Activity */}
+         <div className="space-y-6">
+            <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-200">
+               <h3 className="font-bold text-gray-800 mb-4">Quick Actions</h3>
+               <div className="grid grid-cols-2 gap-3">
+                  <button onClick={() => setActiveTab('products')} className="p-3 bg-gray-50 hover:bg-indigo-50 hover:text-indigo-600 rounded-lg text-sm font-medium transition-colors border border-gray-100 flex flex-col items-center justify-center text-center">
+                     <Plus size={20} className="mb-2"/> Add Product
+                  </button>
+                  <button onClick={() => setActiveTab('team')} className="p-3 bg-gray-50 hover:bg-indigo-50 hover:text-indigo-600 rounded-lg text-sm font-medium transition-colors border border-gray-100 flex flex-col items-center justify-center text-center">
+                     <Users size={20} className="mb-2"/> Add User
+                  </button>
+                  <button onClick={() => setActiveTab('settings')} className="p-3 bg-gray-50 hover:bg-indigo-50 hover:text-indigo-600 rounded-lg text-sm font-medium transition-colors border border-gray-100 flex flex-col items-center justify-center text-center">
+                     <Settings size={20} className="mb-2"/> Config
+                  </button>
+                  <button onClick={() => setActiveTab('reports')} className="p-3 bg-gray-50 hover:bg-indigo-50 hover:text-indigo-600 rounded-lg text-sm font-medium transition-colors border border-gray-100 flex flex-col items-center justify-center text-center">
+                     <FileText size={20} className="mb-2"/> Reports
+                  </button>
+               </div>
+            </div>
+
+            <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-200">
+               <h3 className="font-bold text-gray-800 mb-4">Recent Activity</h3>
+               <div className="space-y-4">
+                  <ActivityItem text="New stock received (PO-1002)" time="2 hours ago" />
+                  <ActivityItem text="John closed Main Branch shift" time="4 hours ago" />
+                  <ActivityItem text="Price update for 'Power Drill'" time="Yesterday" />
+               </div>
+            </div>
+         </div>
+      </div>
+    </div>
+  );
+};
+
+const InventoryModule = ({ tenant }: { tenant: Tenant }) => {
+   const [subTab, setSubTab] = useState<InventoryTab>('catalog');
+
+   return (
+      <div className="flex flex-col lg:flex-row gap-6">
+         {/* Inventory Sidebar */}
+         <div className="w-full lg:w-64 flex-shrink-0">
+            <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden sticky top-6">
+                <div className="p-4 bg-gray-50 border-b border-gray-200">
+                    <h3 className="font-bold text-gray-900">Inventory Manager</h3>
+                </div>
+                <nav className="p-2 space-y-1">
+                    <InventoryNavBtn id="catalog" label="Product Catalog" icon={<Package size={18}/>} active={subTab} onClick={setSubTab} />
+                    <InventoryNavBtn id="stock" label="Stock Control" icon={<Layers size={18}/>} active={subTab} onClick={setSubTab} />
+                    <InventoryNavBtn id="transfers" label="Branch Transfers" icon={<ArrowRightLeft size={18}/>} active={subTab} onClick={setSubTab} />
+                    <InventoryNavBtn id="purchasing" label="Purchasing (PO/GRN)" icon={<Truck size={18}/>} active={subTab} onClick={setSubTab} />
+                    <InventoryNavBtn id="suppliers" label="Suppliers" icon={<UserCheck size={18}/>} active={subTab} onClick={setSubTab} />
+                </nav>
+            </div>
+         </div>
+
+         {/* Content Area */}
+         <div className="flex-1">
+             {subTab === 'catalog' && <CatalogView tenant={tenant} />}
+             {subTab === 'stock' && <StockLevelView tenant={tenant} />}
+             {subTab === 'transfers' && <TransferView tenant={tenant} />}
+             {subTab === 'purchasing' && <PurchasingView tenant={tenant} />}
+             {subTab === 'suppliers' && <SupplierView tenant={tenant} />}
+         </div>
+      </div>
+   );
+};
+
+const CatalogView = ({ tenant }: { tenant: Tenant }) => {
+    const [searchTerm, setSearchTerm] = useState('');
+    const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+    const [isImportModalOpen, setIsImportModalOpen] = useState(false);
+
+    // ... filtering logic ...
+    const products = MOCK_PRODUCTS.filter(p => p.tenantId === tenant.id);
+    const filtered = products.filter(p => p.name.toLowerCase().includes(searchTerm.toLowerCase()) || p.sku.includes(searchTerm));
+
+    return (
+        <div className="space-y-6">
+            <div className="flex justify-between items-center">
+                <h2 className="text-xl font-bold text-gray-900">Product Catalog</h2>
+                <div className="flex space-x-3">
+                    <button 
+                        onClick={() => setIsImportModalOpen(true)}
+                        className="bg-white border border-gray-300 text-gray-700 px-4 py-2 rounded-lg text-sm font-bold hover:bg-gray-50 flex items-center shadow-sm"
+                    >
+                        <FileSpreadsheet size={16} className="mr-2 text-green-600"/> Import Excel
+                    </button>
+                    <button 
+                        onClick={() => setIsAddModalOpen(true)}
+                        className="bg-indigo-600 text-white px-4 py-2 rounded-lg text-sm font-bold hover:bg-indigo-700 flex items-center shadow-sm shadow-indigo-200"
+                    >
+                        <Plus size={16} className="mr-2"/> Add Product
+                    </button>
+                </div>
+            </div>
+            
+            <div className="bg-white border border-gray-200 rounded-xl shadow-sm overflow-hidden">
+                <div className="p-4 border-b border-gray-200 bg-gray-50 flex gap-4">
+                    <div className="relative flex-1">
+                         <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 w-4 h-4" />
+                         <input 
+                            type="text" 
+                            className="w-full pl-10 pr-4 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" 
+                            placeholder="Search by name, SKU..."
+                            value={searchTerm}
+                            onChange={e => setSearchTerm(e.target.value)}
+                         />
+                    </div>
+                </div>
+                <table className="min-w-full divide-y divide-gray-200 text-sm">
+                    <thead className="bg-gray-50">
+                        <tr>
+                            <th className="px-6 py-3 text-left font-medium text-gray-500 uppercase">Product</th>
+                            <th className="px-6 py-3 text-left font-medium text-gray-500 uppercase">Category</th>
+                            <th className="px-6 py-3 text-left font-medium text-gray-500 uppercase">Cost / Price</th>
+                            <th className="px-6 py-3 text-left font-medium text-gray-500 uppercase">Variants</th>
+                            <th className="px-6 py-3 text-right font-medium text-gray-500 uppercase">Action</th>
+                        </tr>
+                    </thead>
+                    <tbody className="divide-y divide-gray-200">
+                        {filtered.map(p => (
+                            <tr key={p.id} className="hover:bg-gray-50">
+                                <td className="px-6 py-4">
+                                    <div className="font-bold text-gray-900">{p.name}</div>
+                                    <div className="text-xs text-gray-500 font-mono">SKU: {p.sku}</div>
+                                </td>
+                                <td className="px-6 py-4 text-gray-600">{p.category}</td>
+                                <td className="px-6 py-4">
+                                    <div className="text-gray-900">{tenant.currency}{p.price.toLocaleString()}</div>
+                                    <div className="text-xs text-gray-500">Cost: {tenant.currency}{p.cost?.toLocaleString()}</div>
+                                </td>
+                                <td className="px-6 py-4">
+                                    {p.hasVariants ? (
+                                        <span className="bg-blue-100 text-blue-800 text-xs px-2 py-0.5 rounded-full font-medium">Multiple</span>
+                                    ) : (
+                                        <span className="text-gray-400 text-xs">Standard</span>
+                                    )}
+                                </td>
+                                <td className="px-6 py-4 text-right">
+                                    <button className="text-gray-400 hover:text-indigo-600"><Edit2 size={16}/></button>
+                                </td>
+                            </tr>
+                        ))}
+                    </tbody>
+                </table>
+            </div>
+
+            {/* Add Product Modal */}
+            {isAddModalOpen && <AddProductModal tenant={tenant} onClose={() => setIsAddModalOpen(false)} />}
+
+            {/* Import Modal */}
+            {isImportModalOpen && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
+                    <div className="bg-white w-full max-w-md rounded-xl shadow-2xl p-6">
+                        <div className="flex justify-between items-center mb-6">
+                            <h3 className="text-lg font-bold text-gray-900">Bulk Import Products</h3>
+                            <button onClick={() => setIsImportModalOpen(false)}><X size={20} className="text-gray-400" /></button>
+                        </div>
+                        <div className="border-2 border-dashed border-gray-300 rounded-xl p-8 text-center bg-gray-50 hover:bg-gray-100 transition-colors cursor-pointer">
+                            <Upload className="mx-auto h-12 w-12 text-gray-400" />
+                            <p className="mt-2 text-sm text-gray-600 font-medium">Click to upload .CSV or .XLSX</p>
+                            <p className="text-xs text-gray-500 mt-1">or drag and drop file here</p>
+                        </div>
+                        <div className="mt-4 flex justify-between items-center text-sm text-gray-500 bg-blue-50 p-3 rounded-lg">
+                            <span className="flex items-center"><FileSpreadsheet size={16} className="mr-2 text-blue-600"/> Template.csv</span>
+                            <button className="text-blue-600 font-bold hover:underline">Download</button>
+                        </div>
+                        <div className="mt-6 flex justify-end gap-3">
+                            <button onClick={() => setIsImportModalOpen(false)} className="px-4 py-2 text-gray-600 hover:bg-gray-100 rounded-lg text-sm font-medium">Cancel</button>
+                            <button 
+                                onClick={() => { 
+                                    alert('Simulated Import: 45 Products added successfully.'); 
+                                    setIsImportModalOpen(false); 
+                                }}
+                                className="px-4 py-2 bg-indigo-600 text-white rounded-lg text-sm font-medium hover:bg-indigo-700 shadow-sm"
+                            >
+                                Process Import
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
+        </div>
+    );
+};
+
+const AddProductModal = ({ tenant, onClose }: any) => {
+    const [hasVariants, setHasVariants] = useState(false);
+    const [variants, setVariants] = useState([{ name: '', priceMod: 0, sku: '' }]);
+    
+    return (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
+            <div className="bg-white w-full max-w-2xl rounded-xl shadow-2xl flex flex-col max-h-[90vh]">
+                <div className="p-6 border-b border-gray-200 flex justify-between items-center">
+                    <h3 className="text-xl font-bold text-gray-900">Add New Product</h3>
+                    <button onClick={onClose}><X size={20} className="text-gray-400 hover:text-gray-600" /></button>
+                </div>
+                <div className="flex-1 overflow-y-auto p-6 space-y-6">
+                    <div className="grid grid-cols-2 gap-6">
+                        <div>
+                            <label className="block text-sm font-medium text-gray-700 mb-1">Product Name</label>
+                            <input type="text" className="w-full border border-gray-300 rounded-lg p-2 text-sm" placeholder="e.g. Cotton T-Shirt" />
+                        </div>
+                        <div>
+                             <label className="block text-sm font-medium text-gray-700 mb-1">Category</label>
+                             <select className="w-full border border-gray-300 rounded-lg p-2 text-sm">
+                                <option>Select Category...</option>
+                                <option>Tools</option>
+                                <option>Clothing</option>
+                             </select>
+                        </div>
+                    </div>
+                    
+                    <div className="grid grid-cols-3 gap-6">
+                        <div>
+                             <label className="block text-sm font-medium text-gray-700 mb-1">Cost Price</label>
+                             <input type="number" className="w-full border border-gray-300 rounded-lg p-2 text-sm" placeholder="0.00" />
+                        </div>
+                        <div>
+                             <label className="block text-sm font-medium text-gray-700 mb-1">Selling Price</label>
+                             <input type="number" className="w-full border border-gray-300 rounded-lg p-2 text-sm" placeholder="0.00" />
+                        </div>
+                        <div>
+                             <label className="block text-sm font-medium text-gray-700 mb-1">Tax Rate %</label>
+                             <input type="number" className="w-full border border-gray-300 rounded-lg p-2 text-sm" placeholder="0" />
+                        </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-6">
+                         <div>
+                             <label className="block text-sm font-medium text-gray-700 mb-1">Base SKU</label>
+                             <input type="text" className="w-full border border-gray-300 rounded-lg p-2 text-sm" />
+                         </div>
+                         <div>
+                             <label className="block text-sm font-medium text-gray-700 mb-1">Supplier</label>
+                             <select className="w-full border border-gray-300 rounded-lg p-2 text-sm">
+                                {MOCK_SUPPLIERS.filter(s => s.tenantId === tenant.id).map(s => <option key={s.id}>{s.name}</option>)}
+                             </select>
+                         </div>
+                    </div>
+
+                     <div className="bg-yellow-50 p-4 rounded-lg border border-yellow-100">
+                        <div className="flex items-center mb-4">
+                            <input 
+                                type="checkbox" 
+                                id="hasVariants" 
+                                checked={hasVariants} 
+                                onChange={e => setHasVariants(e.target.checked)}
+                                className="w-4 h-4 text-indigo-600 rounded border-gray-300"
+                            />
+                            <label htmlFor="hasVariants" className="ml-2 text-sm font-bold text-gray-800">This product has variants (Size, Color, etc.)</label>
+                        </div>
+                        
+                        {hasVariants && (
+                            <div className="space-y-3 pl-6 border-l-2 border-yellow-200">
+                                {variants.map((v, idx) => (
+                                    <div key={idx} className="flex gap-2">
+                                        <input type="text" placeholder="Variant Name (e.g. Large - Red)" className="flex-1 border border-gray-300 rounded p-1.5 text-xs"/>
+                                        <input type="text" placeholder="SKU Suffix" className="w-24 border border-gray-300 rounded p-1.5 text-xs"/>
+                                        <input type="number" placeholder="+ Price" className="w-20 border border-gray-300 rounded p-1.5 text-xs"/>
+                                        <button className="text-red-500 hover:text-red-700"><Trash2 size={14}/></button>
+                                    </div>
+                                ))}
+                                <button onClick={() => setVariants([...variants, {name:'',priceMod:0, sku:''}])} className="text-xs text-indigo-600 font-bold hover:underline">+ Add Variant Option</button>
+                            </div>
+                        )}
+                    </div>
+                    
+                    <div className="grid grid-cols-2 gap-6">
+                        <div>
+                             <label className="block text-sm font-medium text-gray-700 mb-1">Reorder Level (Alert)</label>
+                             <input type="number" className="w-full border border-gray-300 rounded-lg p-2 text-sm" placeholder="5" />
+                        </div>
+                        <div>
+                             <label className="block text-sm font-medium text-gray-700 mb-1">Expiry Tracking</label>
+                             <input type="date" className="w-full border border-gray-300 rounded-lg p-2 text-sm" />
+                        </div>
+                    </div>
+                </div>
+                <div className="p-6 border-t border-gray-200 flex justify-end gap-3 bg-gray-50">
+                    <button onClick={onClose} className="px-4 py-2 text-gray-600 hover:bg-gray-100 rounded-lg text-sm font-medium">Cancel</button>
+                    <button className="px-4 py-2 bg-indigo-600 text-white rounded-lg text-sm font-medium hover:bg-indigo-700">Save Product</button>
+                </div>
+            </div>
+        </div>
+    )
+}
+
+const StockLevelView = ({ tenant }: { tenant: Tenant }) => {
+    const branches = MOCK_BRANCHES.filter(b => b.tenantId === tenant.id);
+    const [selectedBranch, setSelectedBranch] = useState(branches[0]?.id || '');
+    const levels = MOCK_INVENTORY_LEVELS.filter(l => l.tenantId === tenant.id && (selectedBranch === 'all' || l.branchId === selectedBranch));
+    const [isAdjustModalOpen, setIsAdjustModalOpen] = useState(false);
+
+    return (
+        <div className="space-y-6">
+            <div className="flex justify-between items-center">
+                 <div className="flex items-center gap-4">
+                    <h2 className="text-xl font-bold text-gray-900">Stock Levels</h2>
+                    <select 
+                        className="border border-gray-300 rounded-lg p-2 text-sm bg-white"
+                        value={selectedBranch}
+                        onChange={(e) => setSelectedBranch(e.target.value)}
+                    >
+                        <option value="all">All Branches</option>
+                        {branches.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
+                    </select>
+                 </div>
+                 <button onClick={() => setIsAdjustModalOpen(true)} className="bg-white border border-gray-300 text-gray-700 px-4 py-2 rounded-lg text-sm font-bold hover:bg-gray-50 flex items-center">
+                    <Clipboard size={16} className="mr-2"/> Stock Adjustment
+                 </button>
+            </div>
+
+            <div className="bg-white border border-gray-200 rounded-xl shadow-sm overflow-hidden">
+                <table className="min-w-full divide-y divide-gray-200 text-sm">
+                    <thead className="bg-gray-50">
+                        <tr>
+                            <th className="px-6 py-3 text-left font-medium text-gray-500 uppercase">Product</th>
+                            <th className="px-6 py-3 text-left font-medium text-gray-500 uppercase">Branch</th>
+                            <th className="px-6 py-3 text-left font-medium text-gray-500 uppercase">Current Qty</th>
+                            <th className="px-6 py-3 text-left font-medium text-gray-500 uppercase">Min Level</th>
+                            <th className="px-6 py-3 text-left font-medium text-gray-500 uppercase">Status</th>
+                        </tr>
+                    </thead>
+                    <tbody className="divide-y divide-gray-200">
+                        {levels.map(l => {
+                            const prod = MOCK_PRODUCTS.find(p => p.id === l.productId);
+                            const branch = MOCK_BRANCHES.find(b => b.id === l.branchId);
+                            const status = l.quantity <= l.minStockLevel ? 'Low Stock' : 'OK';
+                            
+                            return (
+                                <tr key={l.id} className="hover:bg-gray-50">
+                                    <td className="px-6 py-4 font-bold text-gray-900">{prod?.name}</td>
+                                    <td className="px-6 py-4 text-gray-600">{branch?.name}</td>
+                                    <td className="px-6 py-4 font-mono text-base">{l.quantity}</td>
+                                    <td className="px-6 py-4 text-gray-500">{l.minStockLevel}</td>
+                                    <td className="px-6 py-4">
+                                        {status === 'Low Stock' ? (
+                                            <span className="bg-red-100 text-red-700 px-2 py-0.5 rounded text-xs font-bold animate-pulse">Low Stock</span>
+                                        ) : (
+                                            <span className="bg-green-100 text-green-700 px-2 py-0.5 rounded text-xs font-bold">Good</span>
+                                        )}
+                                    </td>
+                                </tr>
+                            )
+                        })}
+                    </tbody>
+                </table>
+            </div>
+
+            {isAdjustModalOpen && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
+                    <div className="bg-white w-full max-w-md rounded-xl shadow-2xl p-6">
+                        <h3 className="text-lg font-bold text-gray-900 mb-4">Stock Adjustment</h3>
+                        <div className="space-y-4">
+                            <div>
+                                <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Branch</label>
+                                <select className="w-full border border-gray-300 rounded p-2 text-sm">
+                                    {branches.map(b => <option key={b.id}>{b.name}</option>)}
+                                </select>
+                            </div>
+                            <div>
+                                <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Product</label>
+                                <select className="w-full border border-gray-300 rounded p-2 text-sm">
+                                    {MOCK_PRODUCTS.filter(p => p.tenantId === tenant.id).map(p => <option key={p.id}>{p.name}</option>)}
+                                </select>
+                            </div>
+                            <div className="grid grid-cols-2 gap-4">
+                                <div>
+                                    <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Type</label>
+                                    <select className="w-full border border-gray-300 rounded p-2 text-sm">
+                                        <option>Add (+)</option>
+                                        <option>Remove (-)</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Quantity</label>
+                                    <input type="number" className="w-full border border-gray-300 rounded p-2 text-sm" />
+                                </div>
+                            </div>
+                            <div>
+                                <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Reason</label>
+                                <select className="w-full border border-gray-300 rounded p-2 text-sm">
+                                    <option>Stock In</option>
+                                    <option>Damage / Spoilage</option>
+                                    <option>Theft</option>
+                                    <option>Audit Correction</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div className="mt-6 flex justify-end space-x-3">
+                            <button onClick={() => setIsAdjustModalOpen(false)} className="px-4 py-2 text-gray-600 hover:bg-gray-100 rounded text-sm font-bold">Cancel</button>
+                            <button className="px-4 py-2 bg-indigo-600 text-white rounded text-sm font-bold hover:bg-indigo-700">Confirm Adjustment</button>
+                        </div>
+                    </div>
+                </div>
+            )}
+        </div>
+    );
+};
+
+const TransferView = ({ tenant }: { tenant: Tenant }) => {
+    const [transfers, setTransfers] = useState<StockTransfer[]>(MOCK_TRANSFERS.filter(t => t.tenantId === tenant.id));
+    const [isNewTransferOpen, setIsNewTransferOpen] = useState(false);
+
+    const handleCreateTransfer = (transferData: any) => {
+        const newTransfer: StockTransfer = {
+            id: `TR-${crypto.randomUUID().slice(0, 6).toUpperCase()}`,
+            tenantId: tenant.id,
+            fromBranchId: transferData.fromBranchId,
+            toBranchId: transferData.toBranchId,
+            status: 'in_transit',
+            dateCreated: new Date().toISOString().split('T')[0],
+            items: transferData.items
+        };
+        setTransfers([newTransfer, ...transfers]);
+        setIsNewTransferOpen(false);
+    };
+
+    const handleReceiveTransfer = (id: string) => {
+        setTransfers(transfers.map(t => t.id === id ? { ...t, status: 'completed' } : t));
+        alert('Stock received and inventory updated.');
+    };
+
+    return (
+        <div className="space-y-6">
+             <div className="flex justify-between items-center">
+                <h2 className="text-xl font-bold text-gray-900">Branch Transfers</h2>
+                <button 
+                    onClick={() => setIsNewTransferOpen(true)}
+                    className="bg-indigo-600 text-white px-4 py-2 rounded-lg text-sm font-bold hover:bg-indigo-700 flex items-center shadow-sm"
+                >
+                    <ArrowRightLeft size={16} className="mr-2"/> New Transfer
+                </button>
+            </div>
+
+            <div className="bg-white border border-gray-200 rounded-xl shadow-sm overflow-hidden">
+                <table className="min-w-full divide-y divide-gray-200 text-sm">
+                    <thead className="bg-gray-50">
+                        <tr>
+                            <th className="px-6 py-3 text-left font-medium text-gray-500 uppercase">Transfer ID</th>
+                            <th className="px-6 py-3 text-left font-medium text-gray-500 uppercase">Source</th>
+                            <th className="px-6 py-3 text-left font-medium text-gray-500 uppercase">Destination</th>
+                            <th className="px-6 py-3 text-left font-medium text-gray-500 uppercase">Items</th>
+                            <th className="px-6 py-3 text-left font-medium text-gray-500 uppercase">Status</th>
+                            <th className="px-6 py-3 text-left font-medium text-gray-500 uppercase">Date</th>
+                            <th className="px-6 py-3 text-right font-medium text-gray-500 uppercase">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody className="divide-y divide-gray-200">
+                        {transfers.map(t => {
+                            const from = MOCK_BRANCHES.find(b => b.id === t.fromBranchId);
+                            const to = MOCK_BRANCHES.find(b => b.id === t.toBranchId);
+                            return (
+                                <tr key={t.id} className="hover:bg-gray-50">
+                                    <td className="px-6 py-4 font-mono text-gray-600">{t.id}</td>
+                                    <td className="px-6 py-4">{from?.name}</td>
+                                    <td className="px-6 py-4">{to?.name}</td>
+                                    <td className="px-6 py-4">{t.items.length} SKUs</td>
+                                    <td className="px-6 py-4">
+                                        <span className={`px-2 py-0.5 rounded text-xs font-bold uppercase ${
+                                            t.status === 'completed' ? 'bg-green-100 text-green-700' :
+                                            t.status === 'in_transit' ? 'bg-blue-100 text-blue-700' : 'bg-yellow-100 text-yellow-700'
+                                        }`}>
+                                            {t.status.replace('_', ' ')}
+                                        </span>
+                                    </td>
+                                    <td className="px-6 py-4 text-gray-500">{t.dateCreated}</td>
+                                    <td className="px-6 py-4 text-right">
+                                        {t.status === 'in_transit' && (
+                                            <button 
+                                                onClick={() => handleReceiveTransfer(t.id)}
+                                                className="text-xs bg-green-50 text-green-700 border border-green-200 px-3 py-1 rounded font-bold hover:bg-green-100"
+                                            >
+                                                Receive
+                                            </button>
+                                        )}
+                                        {t.status === 'completed' && (
+                                            <button className="text-gray-400 hover:text-indigo-600">
+                                                <Eye size={16}/>
+                                            </button>
+                                        )}
+                                    </td>
+                                </tr>
+                            );
+                        })}
+                    </tbody>
+                </table>
+            </div>
+
+            {isNewTransferOpen && (
+                <TransferModal 
+                    tenant={tenant} 
+                    onClose={() => setIsNewTransferOpen(false)} 
+                    onCreate={handleCreateTransfer} 
+                />
+            )}
+        </div>
+    );
+};
+
+const TransferModal = ({ tenant, onClose, onCreate }: any) => {
+    const branches = MOCK_BRANCHES.filter(b => b.tenantId === tenant.id);
+    const products = MOCK_PRODUCTS.filter(p => p.tenantId === tenant.id);
+    const [fromBranch, setFromBranch] = useState(branches[0]?.id || '');
+    const [toBranch, setToBranch] = useState(branches[1]?.id || '');
+    const [items, setItems] = useState([{ productId: products[0]?.id || '', quantity: 1 }]);
+
+    const handleAddItem = () => {
+        setItems([...items, { productId: products[0]?.id || '', quantity: 1 }]);
+    };
+
+    const handleRemoveItem = (index: number) => {
+        const newItems = [...items];
+        newItems.splice(index, 1);
+        setItems(newItems);
+    };
+
+    const handleItemChange = (index: number, field: string, value: any) => {
+        const newItems = [...items];
+        (newItems[index] as any)[field] = value;
+        setItems(newItems);
+    };
+
+    return (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
+            <div className="bg-white w-full max-w-2xl rounded-xl shadow-2xl flex flex-col max-h-[90vh]">
+                <div className="p-6 border-b border-gray-200 flex justify-between items-center">
+                    <h3 className="text-xl font-bold text-gray-900">New Stock Transfer</h3>
+                    <button onClick={onClose}><X size={20} className="text-gray-400" /></button>
+                </div>
+                <div className="p-6 overflow-y-auto">
+                    <div className="grid grid-cols-2 gap-6 mb-6">
+                        <div>
+                            <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Source Branch</label>
+                            <select 
+                                className="w-full border border-gray-300 rounded p-2 text-sm"
+                                value={fromBranch}
+                                onChange={e => setFromBranch(e.target.value)}
+                            >
+                                {branches.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
+                            </select>
+                        </div>
+                        <div>
+                            <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Destination Branch</label>
+                            <select 
+                                className="w-full border border-gray-300 rounded p-2 text-sm"
+                                value={toBranch}
+                                onChange={e => setToBranch(e.target.value)}
+                            >
+                                {branches.map(b => <option key={b.id} value={b.id} disabled={b.id === fromBranch}>{b.name}</option>)}
+                            </select>
+                        </div>
+                    </div>
+
+                    <div className="bg-gray-50 p-4 rounded-lg border border-gray-200">
+                        <h4 className="font-bold text-gray-800 text-sm mb-3">Items to Transfer</h4>
+                        <div className="space-y-3">
+                            {items.map((item, idx) => (
+                                <div key={idx} className="flex gap-3 items-center">
+                                    <select 
+                                        className="flex-1 border border-gray-300 rounded p-2 text-sm"
+                                        value={item.productId}
+                                        onChange={e => handleItemChange(idx, 'productId', e.target.value)}
+                                    >
+                                        {products.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+                                    </select>
+                                    <input 
+                                        type="number" 
+                                        className="w-24 border border-gray-300 rounded p-2 text-sm"
+                                        placeholder="Qty"
+                                        min="1"
+                                        value={item.quantity}
+                                        onChange={e => handleItemChange(idx, 'quantity', parseInt(e.target.value))}
+                                    />
+                                    <button onClick={() => handleRemoveItem(idx)} className="text-red-500 hover:text-red-700">
+                                        <Trash2 size={16} />
+                                    </button>
+                                </div>
+                            ))}
+                        </div>
+                        <button onClick={handleAddItem} className="mt-3 text-sm text-indigo-600 font-bold hover:underline">+ Add Another Item</button>
+                    </div>
+                </div>
+                <div className="p-6 border-t border-gray-200 flex justify-end gap-3 bg-gray-50">
+                    <button onClick={onClose} className="px-4 py-2 text-gray-600 hover:bg-gray-100 rounded-lg text-sm font-medium">Cancel</button>
+                    <button 
+                        onClick={() => onCreate({ fromBranchId: fromBranch, toBranchId: toBranch, items })}
+                        className="px-4 py-2 bg-indigo-600 text-white rounded-lg text-sm font-medium hover:bg-indigo-700"
+                    >
+                        Create Transfer
+                    </button>
+                </div>
+            </div>
+        </div>
+    );
+}
+
+const PurchasingView = ({ tenant }: { tenant: Tenant }) => {
+    const [pos, setPos] = useState<PurchaseOrder[]>(MOCK_PURCHASE_ORDERS.filter(p => p.tenantId === tenant.id));
+    const [isCreateOpen, setIsCreateOpen] = useState(false);
+
+    const handleCreatePO = (poData: any) => {
+        const newPO: PurchaseOrder = {
+            id: `PO-${Math.floor(Math.random() * 10000)}`,
+            tenantId: tenant.id,
+            supplierId: poData.supplierId,
+            status: 'ordered',
+            totalCost: poData.totalCost,
+            dateCreated: new Date().toISOString().split('T')[0],
+            items: poData.items
+        };
+        setPos([newPO, ...pos]);
+        setIsCreateOpen(false);
+    };
+
+    const handleReceivePO = (id: string) => {
+        setPos(pos.map(p => p.id === id ? { ...p, status: 'received' } : p));
+        alert(`Goods Received Note (GRN) created for PO ${id}. Stock updated.`);
+    };
+
+    const handleDeletePO = (id: string) => {
+        if (confirm('Are you sure you want to delete this PO?')) {
+            setPos(pos.filter(p => p.id !== id));
+        }
+    };
+
+    return (
+        <div className="space-y-6">
+            <div className="flex justify-between items-center">
+                <h2 className="text-xl font-bold text-gray-900">Purchase Orders</h2>
+                <button 
+                    onClick={() => setIsCreateOpen(true)}
+                    className="bg-indigo-600 text-white px-4 py-2 rounded-lg text-sm font-bold hover:bg-indigo-700 flex items-center shadow-sm"
+                >
+                    <Plus size={16} className="mr-2"/> Create PO
+                </button>
+            </div>
+
+            <div className="bg-white border border-gray-200 rounded-xl shadow-sm overflow-hidden">
+                <table className="min-w-full divide-y divide-gray-200 text-sm">
+                    <thead className="bg-gray-50">
+                        <tr>
+                            <th className="px-6 py-3 text-left font-medium text-gray-500 uppercase">PO #</th>
+                            <th className="px-6 py-3 text-left font-medium text-gray-500 uppercase">Supplier</th>
+                            <th className="px-6 py-3 text-left font-medium text-gray-500 uppercase">Total Cost</th>
+                            <th className="px-6 py-3 text-left font-medium text-gray-500 uppercase">Status</th>
+                            <th className="px-6 py-3 text-left font-medium text-gray-500 uppercase">Created</th>
+                            <th className="px-6 py-3 text-right font-medium text-gray-500 uppercase">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody className="divide-y divide-gray-200">
+                        {pos.map(po => {
+                            const sup = MOCK_SUPPLIERS.find(s => s.id === po.supplierId);
+                            return (
+                                <tr key={po.id} className="hover:bg-gray-50">
+                                    <td className="px-6 py-4 font-mono font-bold text-gray-700">{po.id}</td>
+                                    <td className="px-6 py-4">{sup?.name}</td>
+                                    <td className="px-6 py-4 font-bold">{tenant.currency}{po.totalCost.toLocaleString()}</td>
+                                    <td className="px-6 py-4">
+                                        <span className={`px-2 py-0.5 rounded text-xs font-bold uppercase ${
+                                            po.status === 'received' ? 'bg-green-100 text-green-700' :
+                                            po.status === 'ordered' ? 'bg-blue-100 text-blue-700' : 'bg-gray-100 text-gray-700'
+                                        }`}>
+                                            {po.status}
+                                        </span>
+                                    </td>
+                                    <td className="px-6 py-4 text-gray-500">{po.dateCreated}</td>
+                                    <td className="px-6 py-4 text-right flex justify-end space-x-2">
+                                        {po.status === 'ordered' && (
+                                            <button 
+                                                onClick={() => handleReceivePO(po.id)}
+                                                className="bg-green-50 text-green-700 border border-green-200 px-3 py-1 rounded text-xs font-bold hover:bg-green-100 flex items-center"
+                                                title="Receive Goods (GRN)"
+                                            >
+                                                <CheckSquare size={14} className="mr-1"/> Receive
+                                            </button>
+                                        )}
+                                        <button className="text-gray-400 hover:text-indigo-600" title="View Details">
+                                            <Eye size={16} />
+                                        </button>
+                                        {po.status !== 'received' && (
+                                            <button 
+                                                onClick={() => handleDeletePO(po.id)} 
+                                                className="text-gray-400 hover:text-red-600"
+                                                title="Delete PO"
+                                            >
+                                                <Trash2 size={16} />
+                                            </button>
+                                        )}
+                                    </td>
+                                </tr>
+                            );
+                        })}
+                    </tbody>
+                </table>
+            </div>
+
+            {isCreateOpen && (
+                <PurchaseOrderModal 
+                    tenant={tenant} 
+                    onClose={() => setIsCreateOpen(false)}
+                    onCreate={handleCreatePO}
+                />
+            )}
+        </div>
+    );
+};
+
+const PurchaseOrderModal = ({ tenant, onClose, onCreate }: any) => {
+    const suppliers = MOCK_SUPPLIERS.filter(s => s.tenantId === tenant.id);
+    const branches = MOCK_BRANCHES.filter(b => b.tenantId === tenant.id);
+    const products = MOCK_PRODUCTS.filter(p => p.tenantId === tenant.id);
+    
+    const [supplierId, setSupplierId] = useState(suppliers[0]?.id || '');
+    const [branchId, setBranchId] = useState(branches[0]?.id || '');
+    const [items, setItems] = useState([{ productId: products[0]?.id || '', quantity: 1, cost: products[0]?.cost || 0 }]);
+
+    const handleAddItem = () => {
+        setItems([...items, { productId: products[0]?.id || '', quantity: 1, cost: 0 }]);
+    };
+
+    const handleRemoveItem = (index: number) => {
+        const newItems = [...items];
+        newItems.splice(index, 1);
+        setItems(newItems);
+    };
+
+    const handleItemChange = (index: number, field: string, value: any) => {
+        const newItems = [...items];
+        (newItems[index] as any)[field] = value;
+        // Auto-fill cost if product changed
+        if (field === 'productId') {
+            const prod = products.find(p => p.id === value);
+            if (prod) (newItems[index] as any).cost = prod.cost || 0;
+        }
+        setItems(newItems);
+    };
+
+    const totalCost = items.reduce((acc, item) => acc + (item.quantity * item.cost), 0);
+
+    return (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
+            <div className="bg-white w-full max-w-2xl rounded-xl shadow-2xl flex flex-col max-h-[90vh]">
+                <div className="p-6 border-b border-gray-200 flex justify-between items-center">
+                    <h3 className="text-xl font-bold text-gray-900">New Purchase Order</h3>
+                    <button onClick={onClose}><X size={20} className="text-gray-400" /></button>
+                </div>
+                <div className="p-6 overflow-y-auto">
+                    <div className="grid grid-cols-2 gap-6 mb-6">
+                        <div>
+                            <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Supplier</label>
+                            <select 
+                                className="w-full border border-gray-300 rounded p-2 text-sm"
+                                value={supplierId}
+                                onChange={e => setSupplierId(e.target.value)}
+                            >
+                                {suppliers.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+                            </select>
+                        </div>
+                        <div>
+                            <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Destination Branch</label>
+                            <select 
+                                className="w-full border border-gray-300 rounded p-2 text-sm"
+                                value={branchId}
+                                onChange={e => setBranchId(e.target.value)}
+                            >
+                                {branches.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
+                            </select>
+                        </div>
+                    </div>
+
+                     <div className="bg-gray-50 p-4 rounded-lg border border-gray-200">
+                        <div className="flex justify-between items-center mb-3">
+                            <h4 className="font-bold text-gray-800 text-sm">Order Items</h4>
+                            <span className="text-xs font-mono bg-gray-200 px-2 py-1 rounded">Total: {tenant.currency}{totalCost.toLocaleString()}</span>
+                        </div>
+                        <div className="space-y-3">
+                            {items.map((item, idx) => (
+                                <div key={idx} className="flex gap-3 items-center">
+                                    <select 
+                                        className="flex-[2] border border-gray-300 rounded p-2 text-sm"
+                                        value={item.productId}
+                                        onChange={e => handleItemChange(idx, 'productId', e.target.value)}
+                                    >
+                                        {products.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+                                    </select>
+                                    <input 
+                                        type="number" 
+                                        className="w-20 border border-gray-300 rounded p-2 text-sm"
+                                        placeholder="Qty"
+                                        min="1"
+                                        value={item.quantity}
+                                        onChange={e => handleItemChange(idx, 'quantity', parseInt(e.target.value))}
+                                    />
+                                    <div className="relative w-24">
+                                        <span className="absolute left-2 top-2 text-gray-500 text-xs">{tenant.currency}</span>
+                                        <input 
+                                            type="number" 
+                                            className="w-full pl-6 border border-gray-300 rounded p-2 text-sm"
+                                            placeholder="Cost"
+                                            value={item.cost}
+                                            onChange={e => handleItemChange(idx, 'cost', parseFloat(e.target.value))}
+                                        />
+                                    </div>
+                                    <button onClick={() => handleRemoveItem(idx)} className="text-red-500 hover:text-red-700">
+                                        <Trash2 size={16} />
+                                    </button>
+                                </div>
+                            ))}
+                        </div>
+                        <button onClick={handleAddItem} className="mt-3 text-sm text-indigo-600 font-bold hover:underline">+ Add Product</button>
+                    </div>
+                </div>
+                 <div className="p-6 border-t border-gray-200 flex justify-end gap-3 bg-gray-50">
+                    <button onClick={onClose} className="px-4 py-2 text-gray-600 hover:bg-gray-100 rounded-lg text-sm font-medium">Cancel</button>
+                    <button 
+                        onClick={() => onCreate({ supplierId, branchId, items, totalCost })}
+                        className="px-4 py-2 bg-indigo-600 text-white rounded-lg text-sm font-medium hover:bg-indigo-700"
+                    >
+                        Create Order
+                    </button>
+                </div>
+            </div>
+        </div>
+    );
+};
+
+const SupplierView = ({ tenant }: { tenant: Tenant }) => {
+    const [suppliers, setSuppliers] = useState<Supplier[]>(MOCK_SUPPLIERS.filter(s => s.tenantId === tenant.id));
+    const [isModalOpen, setIsModalOpen] = useState(false);
+    const [editingSupplier, setEditingSupplier] = useState<Supplier | null>(null);
+
+    const handleSaveSupplier = (supplierData: any) => {
+        if (editingSupplier) {
+            setSuppliers(suppliers.map(s => s.id === editingSupplier.id ? { ...s, ...supplierData } : s));
+        } else {
+            const newSupplier: Supplier = {
+                id: `sup-${Date.now()}`,
+                tenantId: tenant.id,
+                ...supplierData
+            };
+            setSuppliers([...suppliers, newSupplier]);
+        }
+        setIsModalOpen(false);
+        setEditingSupplier(null);
+    };
+
+    const handleDelete = (id: string) => {
+        if (confirm('Are you sure you want to delete this supplier?')) {
+            setSuppliers(suppliers.filter(s => s.id !== id));
+        }
+    };
+
+    return (
+        <div className="space-y-6">
+            <div className="flex justify-between items-center">
+                <h2 className="text-xl font-bold text-gray-900">Supplier Management</h2>
+                <button 
+                    onClick={() => { setEditingSupplier(null); setIsModalOpen(true); }}
+                    className="bg-indigo-600 text-white px-4 py-2 rounded-lg text-sm font-bold hover:bg-indigo-700 flex items-center shadow-sm"
+                >
+                    <Plus size={16} className="mr-2"/> Add Supplier
+                </button>
+            </div>
+             <div className="bg-white border border-gray-200 rounded-xl shadow-sm overflow-hidden">
+                <table className="min-w-full divide-y divide-gray-200 text-sm">
+                    <thead className="bg-gray-50">
+                        <tr>
+                            <th className="px-6 py-3 text-left font-medium text-gray-500 uppercase">Name</th>
+                            <th className="px-6 py-3 text-left font-medium text-gray-500 uppercase">Contact</th>
+                            <th className="px-6 py-3 text-left font-medium text-gray-500 uppercase">Category</th>
+                            <th className="px-6 py-3 text-right font-medium text-gray-500 uppercase">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody className="divide-y divide-gray-200">
+                        {suppliers.map(s => (
+                             <tr key={s.id} className="hover:bg-gray-50">
+                                <td className="px-6 py-4 font-bold text-gray-900">{s.name}</td>
+                                <td className="px-6 py-4">
+                                    <div className="text-gray-900">{s.contactPerson}</div>
+                                    <div className="text-xs text-gray-500">{s.email} • {s.phone}</div>
+                                </td>
+                                <td className="px-6 py-4 text-gray-600">{s.category}</td>
+                                <td className="px-6 py-4 text-right">
+                                    <button 
+                                        onClick={() => { setEditingSupplier(s); setIsModalOpen(true); }}
+                                        className="text-gray-400 hover:text-indigo-600 mr-3"
+                                    >
+                                        <Edit2 size={16}/>
+                                    </button>
+                                    <button 
+                                        onClick={() => handleDelete(s.id)}
+                                        className="text-gray-400 hover:text-red-600"
+                                    >
+                                        <Trash2 size={16}/>
+                                    </button>
+                                </td>
+                             </tr>
+                        ))}
+                    </tbody>
+                </table>
+             </div>
+
+             {isModalOpen && (
+                 <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
+                     <div className="bg-white w-full max-w-md rounded-xl shadow-2xl p-6">
+                         <h3 className="text-lg font-bold text-gray-900 mb-4">{editingSupplier ? 'Edit Supplier' : 'Add Supplier'}</h3>
+                         <form onSubmit={(e) => {
+                             e.preventDefault();
+                             const formData = new FormData(e.currentTarget);
+                             handleSaveSupplier({
+                                 name: formData.get('name'),
+                                 contactPerson: formData.get('contact'),
+                                 email: formData.get('email'),
+                                 phone: formData.get('phone'),
+                                 category: formData.get('category')
+                             });
+                         }}>
+                             <div className="space-y-4">
+                                 <div>
+                                     <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Company Name</label>
+                                     <input name="name" defaultValue={editingSupplier?.name} required type="text" className="w-full border border-gray-300 rounded-lg p-2 text-sm" />
+                                 </div>
+                                 <div>
+                                     <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Contact Person</label>
+                                     <input name="contact" defaultValue={editingSupplier?.contactPerson} required type="text" className="w-full border border-gray-300 rounded-lg p-2 text-sm" />
+                                 </div>
+                                 <div className="grid grid-cols-2 gap-4">
+                                     <div>
+                                         <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Email</label>
+                                         <input name="email" defaultValue={editingSupplier?.email} required type="email" className="w-full border border-gray-300 rounded-lg p-2 text-sm" />
+                                     </div>
+                                     <div>
+                                         <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Phone</label>
+                                         <input name="phone" defaultValue={editingSupplier?.phone} required type="text" className="w-full border border-gray-300 rounded-lg p-2 text-sm" />
+                                     </div>
+                                 </div>
+                                 <div>
+                                     <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Category</label>
+                                     <input name="category" defaultValue={editingSupplier?.category} required type="text" className="w-full border border-gray-300 rounded-lg p-2 text-sm" placeholder="e.g. Produce, Electronics" />
+                                 </div>
+                             </div>
+                             <div className="mt-6 flex justify-end space-x-3">
+                                 <button type="button" onClick={() => setIsModalOpen(false)} className="px-4 py-2 text-gray-600 hover:bg-gray-100 rounded-lg text-sm font-medium">Cancel</button>
+                                 <button type="submit" className="px-4 py-2 bg-indigo-600 text-white rounded-lg text-sm font-medium hover:bg-indigo-700">Save</button>
+                             </div>
+                         </form>
+                     </div>
+                 </div>
+             )}
+        </div>
+    )
+}
+
+const TeamManagement = ({ tenant }: { tenant: Tenant }) => {
+  const [branches, setBranches] = useState<Branch[]>(MOCK_BRANCHES.filter(b => b.tenantId === tenant.id));
+  const [users, setUsers] = useState<User[]>(SAMPLE_USERS.filter(u => u.tenantId === tenant.id));
+
+  const [isBranchModalOpen, setIsBranchModalOpen] = useState(false);
+  const [editingBranch, setEditingBranch] = useState<Partial<Branch>>({});
+  const [isUserModalOpen, setIsUserModalOpen] = useState(false);
+  const [editingUser, setEditingUser] = useState<Partial<User>>({});
+
+  const handleSaveBranch = () => {
+    if (!editingBranch.name?.trim()) return;
+
+    if (editingBranch.id) {
+        setBranches(prev => prev.map(b => b.id === editingBranch.id ? { ...b, ...editingBranch } as Branch : b));
+    } else {
+        const newBranch: Branch = { 
+            id: `branch_${crypto.randomUUID()}`, 
+            tenantId: tenant.id, 
+            status: 'active',
+            name: editingBranch.name || 'New Branch',
+            location: editingBranch.location || '',
+            phone: editingBranch.phone || ''
+        };
+        setBranches(prev => [...prev, newBranch]);
+    }
+    setIsBranchModalOpen(false);
+    setEditingBranch({});
+  };
+
+  const handleSaveUser = () => {
+    if (!editingUser.email?.trim()) return;
+
+    if (editingUser.id) {
+        setUsers(prev => prev.map(u => u.id === editingUser.id ? { ...u, ...editingUser } as User : u));
+    } else {
+        const newUser: User = { 
+            id: `user_${crypto.randomUUID()}`, 
+            tenantId: tenant.id,
+            name: editingUser.name || 'New User',
+            email: editingUser.email || '',
+            role: editingUser.role || UserRole.CASHIER,
+            branchId: editingUser.branchId
+        };
+        setUsers(prev => [...prev, newUser]);
+    }
+    setIsUserModalOpen(false);
+    setEditingUser({});
+  };
+
+  return (
+    <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 relative">
+      {/* Branches Section */}
+      <div className="lg:col-span-1 space-y-4">
+        <div className="flex justify-between items-center">
+          <h3 className="font-bold text-gray-800">Branches</h3>
+          <button 
+            onClick={() => { setEditingBranch({}); setIsBranchModalOpen(true); }}
+            className="text-xs bg-indigo-50 text-indigo-600 px-3 py-1.5 rounded hover:bg-indigo-100 font-medium"
+          >
+            + Add
+          </button>
+        </div>
+        <div className="space-y-3">
+          {branches.map(branch => (
+             <div key={branch.id} className="bg-white p-4 rounded-xl border border-gray-200 shadow-sm relative group">
+                <div className="flex justify-between items-start mb-2">
+                   <h4 className="font-bold text-gray-900">{branch.name}</h4>
+                   <div className="flex items-center space-x-2">
+                      <span className={`w-2 h-2 rounded-full ${branch.status === 'inactive' ? 'bg-red-400' : 'bg-green-400'}`}></span>
+                      <button onClick={() => { setEditingBranch(branch); setIsBranchModalOpen(true); }} className="text-gray-400 hover:text-indigo-600 opacity-0 group-hover:opacity-100 transition-opacity">
+                        <Edit2 size={14} />
+                      </button>
+                   </div>
+                </div>
+                <p className="text-sm text-gray-500 mb-2 flex items-center"><MapPin size={12} className="mr-1"/> {branch.location}</p>
+                <div className="flex items-center justify-between text-xs text-gray-400 border-t border-gray-100 pt-2 mt-2">
+                   <span>Mgr: {users.find(u => u.id === branch.managerId)?.name || 'Unassigned'}</span>
+                   <span>{branch.phone}</span>
+                </div>
+             </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Users Section */}
+      <div className="lg:col-span-2 space-y-4">
+         <div className="flex justify-between items-center">
+          <h3 className="font-bold text-gray-800">Staff Members</h3>
+          <button 
+            onClick={() => { setEditingUser({}); setIsUserModalOpen(true); }}
+            className="text-xs bg-indigo-600 text-white px-3 py-1.5 rounded hover:bg-indigo-700 font-medium"
+          >
+            + Add User
+          </button>
+        </div>
+        <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
+          <table className="min-w-full divide-y divide-gray-200">
+             <thead className="bg-gray-50">
+                <tr>
+                   <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Name</th>
+                   <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Role</th>
+                   <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Branch</th>
+                   <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Status</th>
+                   <th className="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase">Actions</th>
+                </tr>
+             </thead>
+             <tbody className="divide-y divide-gray-200 text-sm">
+                {users.map(u => (
+                  <tr key={u.id}>
+                     <td className="px-6 py-4 font-medium text-gray-900">{u.name}</td>
+                     <td className="px-6 py-4 text-gray-500">{u.role}</td>
+                     <td className="px-6 py-4 text-gray-500">{branches.find(b => b.id === u.branchId)?.name || 'Headquarters'}</td>
+                     <td className="px-6 py-4"><span className="text-green-600 bg-green-50 px-2 py-0.5 rounded text-xs font-semibold">Active</span></td>
+                     <td className="px-6 py-4 text-right">
+                        <button 
+                            onClick={() => { setEditingUser(u); setIsUserModalOpen(true); }}
+                            className="text-gray-400 hover:text-indigo-600"
+                        >
+                            <Edit2 size={16} />
+                        </button>
+                     </td>
+                  </tr>
+                ))}
+             </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* --- MODALS --- */}
+
+      {/* Branch Modal */}
+      {isBranchModalOpen && (
+        <div className="absolute inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+             <div className="bg-white rounded-xl shadow-xl w-full max-w-md p-6">
+                 <h3 className="text-lg font-bold text-gray-900 mb-4">{editingBranch.id ? 'Edit Branch' : 'Add New Branch'}</h3>
+                 <div className="space-y-4">
+                     <div>
+                         <label className="block text-sm font-medium text-gray-700 mb-1">Branch Name</label>
+                         <input type="text" className="w-full border border-gray-300 rounded-lg p-2.5 text-sm" value={editingBranch.name || ''} onChange={e => setEditingBranch({...editingBranch, name: e.target.value})} />
+                     </div>
+                     <div>
+                         <label className="block text-sm font-medium text-gray-700 mb-1">Location</label>
+                         <input type="text" className="w-full border border-gray-300 rounded-lg p-2.5 text-sm" value={editingBranch.location || ''} onChange={e => setEditingBranch({...editingBranch, location: e.target.value})} />
+                     </div>
+                     <div>
+                         <label className="block text-sm font-medium text-gray-700 mb-1">Phone</label>
+                         <input type="text" className="w-full border border-gray-300 rounded-lg p-2.5 text-sm" value={editingBranch.phone || ''} onChange={e => setEditingBranch({...editingBranch, phone: e.target.value})} />
+                     </div>
+                 </div>
+                 <div className="mt-6 flex justify-end space-x-3">
+                     <button onClick={() => setIsBranchModalOpen(false)} className="px-4 py-2 text-gray-600 hover:bg-gray-100 rounded-lg text-sm font-medium">Cancel</button>
+                     <button onClick={handleSaveBranch} className="px-4 py-2 bg-indigo-600 text-white rounded-lg text-sm font-medium hover:bg-indigo-700">Save</button>
+                 </div>
+             </div>
+        </div>
+      )}
+
+      {/* User Modal */}
+      {isUserModalOpen && (
+        <div className="absolute inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+             <div className="bg-white rounded-xl shadow-xl w-full max-w-md p-6">
+                 <h3 className="text-lg font-bold text-gray-900 mb-4">{editingUser.id ? 'Edit User' : 'Add New User'}</h3>
+                 <div className="space-y-4">
+                     <div>
+                         <label className="block text-sm font-medium text-gray-700 mb-1">Full Name</label>
+                         <input type="text" className="w-full border border-gray-300 rounded-lg p-2.5 text-sm" value={editingUser.name || ''} onChange={e => setEditingUser({...editingUser, name: e.target.value})} />
+                     </div>
+                     <div>
+                         <label className="block text-sm font-medium text-gray-700 mb-1">Email</label>
+                         <input type="email" className="w-full border border-gray-300 rounded-lg p-2.5 text-sm" value={editingUser.email || ''} onChange={e => setEditingUser({...editingUser, email: e.target.value})} />
+                     </div>
+                     <div className="grid grid-cols-2 gap-4">
+                        <div>
+                             <label className="block text-sm font-medium text-gray-700 mb-1">Role</label>
+                             <select className="w-full border border-gray-300 rounded-lg p-2.5 text-sm" value={editingUser.role || 'Cashier'} onChange={e => setEditingUser({...editingUser, role: e.target.value as any})}>
+                                <option value="Manager">Manager</option>
+                                <option value="Cashier">Cashier</option>
+                                <option value="Tenant Admin">Admin</option>
+                             </select>
+                        </div>
+                        <div>
+                             <label className="block text-sm font-medium text-gray-700 mb-1">Branch</label>
+                             <select className="w-full border border-gray-300 rounded-lg p-2.5 text-sm" value={editingUser.branchId || ''} onChange={e => setEditingUser({...editingUser, branchId: e.target.value})}>
+                                <option value="">Headquarters</option>
+                                {branches.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
+                             </select>
+                        </div>
+                     </div>
+                 </div>
+                 <div className="mt-6 flex justify-end space-x-3">
+                     <button onClick={() => setIsUserModalOpen(false)} className="px-4 py-2 text-gray-600 hover:bg-gray-100 rounded-lg text-sm font-medium">Cancel</button>
+                     <button onClick={handleSaveUser} className="px-4 py-2 bg-indigo-600 text-white rounded-lg text-sm font-medium hover:bg-indigo-700">Save</button>
+                 </div>
+             </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+const SettingsConfig = ({ tenant }: { tenant: Tenant }) => {
+   const [activeSection, setActiveSection] = useState<'general' | 'receipt'>('general');
+   const [receiptConfig, setReceiptConfig] = useState(tenant.receiptConfig || {
+      businessName: tenant.name,
+      address: '123 Market St, City',
+      phone: '+1 234 567 8900',
+      email: 'support@business.com',
+      footerMessage: 'Thank you for shopping with us!',
+      showTaxId: true,
+      taxId: 'TAX-12345'
+   });
+
+   const handleSave = () => {
+      alert('Settings saved successfully!');
+   };
+
+   return (
+      <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
+         <div className="lg:col-span-1 space-y-2">
+            <button 
+               onClick={() => setActiveSection('general')}
+               className={`w-full text-left px-4 py-3 rounded-lg text-sm font-medium transition-colors ${activeSection === 'general' ? 'bg-indigo-50 text-indigo-700' : 'text-gray-600 hover:bg-gray-100'}`}
+            >
+               General Information
+            </button>
+            <button 
+               onClick={() => setActiveSection('receipt')}
+               className={`w-full text-left px-4 py-3 rounded-lg text-sm font-medium transition-colors ${activeSection === 'receipt' ? 'bg-indigo-50 text-indigo-700' : 'text-gray-600 hover:bg-gray-100'}`}
+            >
+               Receipt Configuration
+            </button>
+         </div>
+
+         <div className="lg:col-span-3">
+            {activeSection === 'general' && (
+               <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-200 max-w-2xl">
+                  <h3 className="text-lg font-bold text-gray-900 mb-6">General Business Settings</h3>
+                  <div className="space-y-4">
+                     <div>
+                        <label className="block text-sm font-medium text-gray-700 mb-1">Business Name</label>
+                        <input type="text" className="w-full border border-gray-300 rounded-lg p-2.5 text-sm" defaultValue={tenant.name} />
+                     </div>
+                     <div className="grid grid-cols-2 gap-4">
+                        <div>
+                           <label className="block text-sm font-medium text-gray-700 mb-1">Currency</label>
+                           <select className="w-full border border-gray-300 rounded-lg p-2.5 text-sm" defaultValue={tenant.currency || 'UGX'}>
+                              <option value="UGX">Ugandan Shilling (UGX)</option>
+                              <option value="KES">Kenyan Shilling (KES)</option>
+                              <option value="TZS">Tanzanian Shilling (TZS)</option>
+                              <option value="USD">US Dollar (USD)</option>
+                              <option value="EUR">Euro (EUR)</option>
+                              <option value="GBP">British Pound (GBP)</option>
+                           </select>
+                        </div>
+                        <div>
+                           <label className="block text-sm font-medium text-gray-700 mb-1">Timezone</label>
+                           <select className="w-full border border-gray-300 rounded-lg p-2.5 text-sm">
+                              <option>UTC +3 (EAT)</option>
+                              <option>UTC</option>
+                              <option>EST</option>
+                              <option>PST</option>
+                           </select>
+                        </div>
+                     </div>
+                     <div className="pt-4">
+                        <button onClick={handleSave} className="bg-indigo-600 text-white px-6 py-2 rounded-lg text-sm font-medium hover:bg-indigo-700 shadow-sm flex items-center">
+                           <Save size={16} className="mr-2"/> Save Changes
+                        </button>
+                     </div>
+                  </div>
+               </div>
+            )}
+
+            {activeSection === 'receipt' && (
+               <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                  {/* Editor */}
+                  <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-200">
+                     <h3 className="text-lg font-bold text-gray-900 mb-6">Receipt Designer</h3>
+                     <div className="space-y-4">
+                        <div>
+                           <label className="block text-sm font-medium text-gray-700 mb-1">Header / Business Name</label>
+                           <input 
+                              type="text" 
+                              className="w-full border border-gray-300 rounded-lg p-2 text-sm" 
+                              value={receiptConfig.businessName}
+                              onChange={e => setReceiptConfig({...receiptConfig, businessName: e.target.value})}
+                           />
+                        </div>
+                        <div>
+                           <label className="block text-sm font-medium text-gray-700 mb-1">Address Line</label>
+                           <input 
+                              type="text" 
+                              className="w-full border border-gray-300 rounded-lg p-2 text-sm" 
+                              value={receiptConfig.address}
+                              onChange={e => setReceiptConfig({...receiptConfig, address: e.target.value})}
+                           />
+                        </div>
+                         <div>
+                           <label className="block text-sm font-medium text-gray-700 mb-1">Contact Phone</label>
+                           <input 
+                              type="text" 
+                              className="w-full border border-gray-300 rounded-lg p-2 text-sm" 
+                              value={receiptConfig.phone}
+                              onChange={e => setReceiptConfig({...receiptConfig, phone: e.target.value})}
+                           />
+                        </div>
+                        <div>
+                           <label className="block text-sm font-medium text-gray-700 mb-1">Footer Message</label>
+                           <textarea 
+                              className="w-full border border-gray-300 rounded-lg p-2 text-sm" 
+                              rows={3}
+                              value={receiptConfig.footerMessage}
+                              onChange={e => setReceiptConfig({...receiptConfig, footerMessage: e.target.value})}
+                           />
+                        </div>
+                        <div className="pt-4">
+                           <button onClick={handleSave} className="bg-indigo-600 text-white px-6 py-2 rounded-lg text-sm font-medium hover:bg-indigo-700 shadow-sm flex items-center">
+                              <Save size={16} className="mr-2"/> Save Configuration
+                           </button>
+                        </div>
+                     </div>
+                  </div>
+
+                  {/* Live Preview */}
+                  <div className="bg-gray-100 p-6 rounded-xl flex items-center justify-center border border-gray-200">
+                     <div className="bg-white w-72 shadow-xl p-6 text-sm font-mono text-gray-600 relative">
+                        <div className="absolute top-0 left-0 w-full h-2 bg-stripes opacity-10"></div>
+                        <div className="text-center space-y-1 mb-6 border-b border-dashed border-gray-300 pb-4">
+                           <h4 className="text-xl font-bold text-black uppercase">{receiptConfig.businessName || 'Store Name'}</h4>
+                           <p className="text-xs">{receiptConfig.address}</p>
+                           <p className="text-xs">{receiptConfig.phone}</p>
+                           <p className="text-xs">{receiptConfig.email}</p>
+                        </div>
+                        
+                        <div className="space-y-2 mb-6 text-xs">
+                           <div className="flex justify-between"><span>Date:</span> <span>{new Date().toLocaleDateString()}</span></div>
+                           <div className="flex justify-between"><span>Order #:</span> <span>#10234</span></div>
+                           <div className="flex justify-between"><span>Cashier:</span> <span>John Doe</span></div>
+                        </div>
+
+                        <div className="border-b border-dashed border-gray-300 mb-4"></div>
+                        
+                        <div className="space-y-2 mb-4">
+                           <div className="flex justify-between"><span>1 x Item A</span> <span>10,000</span></div>
+                           <div className="flex justify-between"><span>2 x Item B</span> <span>24,000</span></div>
+                           <div className="flex justify-between"><span>1 x Item C</span> <span>5,500</span></div>
+                        </div>
+
+                        <div className="border-t border-gray-800 pt-2 mb-6">
+                           <div className="flex justify-between font-bold text-black text-lg">
+                              <span>TOTAL</span>
+                              <span>39,500</span>
+                           </div>
+                        </div>
+
+                        <div className="text-center text-xs space-y-2">
+                           <p>{receiptConfig.footerMessage}</p>
+                           {receiptConfig.showTaxId && <p>Tax ID: {receiptConfig.taxId}</p>}
+                           <div className="pt-4"><code className="bg-gray-100 p-1">||| |||| || |||| |||</code></div>
+                        </div>
+                     </div>
+                  </div>
+               </div>
+            )}
+         </div>
+      </div>
+   );
+};
+
+const NotificationsCenter = ({ tenant }: { tenant: Tenant }) => {
+  const notifications = MOCK_NOTIFICATIONS.filter(n => n.tenantId === tenant.id);
+
+  return (
+    <div className="space-y-6">
+        <h2 className="text-xl font-bold text-gray-900">Notifications</h2>
+        <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
+            <div className="divide-y divide-gray-200">
+                {notifications.length === 0 ? (
+                    <div className="p-8 text-center text-gray-500">No new notifications</div>
+                ) : (
+                    notifications.map(n => (
+                        <div key={n.id} className="p-4 flex items-start space-x-3 bg-white hover:bg-gray-50">
+                             <div className={`p-2 rounded-full flex-shrink-0 ${
+                                 n.type === 'warning' ? 'bg-orange-100 text-orange-600' :
+                                 n.type === 'error' ? 'bg-red-100 text-red-600' :
+                                 n.type === 'success' ? 'bg-green-100 text-green-600' : 'bg-blue-100 text-blue-600'
+                             }`}>
+                                 {n.type === 'warning' ? <AlertTriangle size={16}/> : 
+                                  n.type === 'error' ? <XCircle size={16}/> :
+                                  n.type === 'success' ? <CheckCircle size={16}/> : <Bell size={16}/>}
+                             </div>
+                             <div>
+                                 <p className="text-sm font-medium text-gray-900">{n.message}</p>
+                                 <p className="text-xs text-gray-500 mt-1">{n.date}</p>
+                             </div>
+                        </div>
+                    ))
+                )}
+            </div>
+        </div>
+    </div>
+  );
+};
+
+// UI Helpers
+
+const NavTab = ({ id, label, icon, active, onClick, count }: any) => (
+  <button
+    onClick={() => onClick(id)}
+    className={`flex items-center space-x-2 py-4 px-1 border-b-2 transition-colors font-medium text-sm whitespace-nowrap ${
+      active === id 
+        ? 'border-indigo-600 text-indigo-600' 
+        : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'
+    }`}
+  >
+    {icon}
+    <span>{label}</span>
+    {count > 0 && <span className="ml-1 bg-red-100 text-red-600 text-xs px-1.5 py-0.5 rounded-full font-bold">{count}</span>}
+  </button>
+);
+
+const InventoryNavBtn = ({ id, label, icon, active, onClick }: any) => (
+    <button
+        onClick={() => onClick(id)}
+        className={`w-full flex items-center space-x-3 px-4 py-2.5 rounded-lg text-sm font-medium transition-colors ${
+            active === id ? 'bg-indigo-50 text-indigo-700' : 'text-gray-600 hover:bg-gray-50'
+        }`}
+    >
+        {icon}
+        <span>{label}</span>
+        {active === id && <ChevronRight size={14} className="ml-auto" />}
+    </button>
+);
+
+const StatCard = ({ title, value, icon, color }: any) => (
+  <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-200 flex items-start justify-between">
+    <div>
+      <p className="text-sm font-medium text-gray-500">{title}</p>
+      <h3 className="text-2xl font-bold text-gray-900 mt-1">{value}</h3>
+    </div>
+    <div className={`p-3 rounded-lg ${color}`}>{icon}</div>
+  </div>
+);
+
+const ActivityItem = ({ text, time }: { text: string, time: string }) => (
+  <div className="flex items-start space-x-3 pb-3 border-b border-gray-50 last:border-0 last:pb-0">
+     <div className="w-2 h-2 bg-indigo-400 rounded-full mt-2"></div>
+     <div>
+        <p className="text-sm text-gray-800">{text}</p>
+        <p className="text-xs text-gray-400">{time}</p>
+     </div>
+  </div>
+);
