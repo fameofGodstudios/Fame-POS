@@ -1,5 +1,4 @@
 
-
 import React, { useState, useEffect } from 'react';
 import { Tenant, User, Product, Branch, Supplier, Notification, StockTransfer, UserRole, PurchaseOrder, ProductVariant, InventoryLevel } from '../types';
 import { MOCK_PRODUCTS, MOCK_SALES, MOCK_BRANCHES, SAMPLE_USERS, MOCK_SUPPLIERS, MOCK_NOTIFICATIONS, MOCK_INVENTORY_LEVELS, MOCK_TRANSFERS, MOCK_PURCHASE_ORDERS, MOCK_VARIANTS } from '../constants';
@@ -13,7 +12,7 @@ import {
   Download, Printer, DollarSign, Trash2, Edit2, Shield, X, 
   Clipboard, ArrowRightLeft, ShoppingCart, Layers, CheckCircle,
   Save, Receipt, Mail, Phone, Globe, ChevronRight, Box, UserCheck, Calendar,
-  FileSpreadsheet, Upload, Eye, CheckSquare, XCircle, Scan, Tag, Scale
+  FileSpreadsheet, Upload, Eye, CheckSquare, XCircle, Scan, Tag, Scale, ChevronDown, ChevronUp, File
 } from 'lucide-react';
 
 interface TenantAdminProps {
@@ -699,9 +698,54 @@ const AddProductModal = ({ tenant, product, onClose, onSave }: { tenant: Tenant,
 
 const StockLevelView = ({ tenant }: { tenant: Tenant }) => {
     const branches = MOCK_BRANCHES.filter(b => b.tenantId === tenant.id);
-    const [selectedBranch, setSelectedBranch] = useState(branches[0]?.id || '');
-    const levels = MOCK_INVENTORY_LEVELS.filter(l => l.tenantId === tenant.id && (selectedBranch === 'all' || l.branchId === selectedBranch));
+    const [selectedBranch, setSelectedBranch] = useState(branches[0]?.id || 'all');
+    
+    // State to hold local inventory data, allowing updates
+    const [inventory, setInventory] = useState<InventoryLevel[]>(MOCK_INVENTORY_LEVELS.filter(l => l.tenantId === tenant.id));
+    
     const [isAdjustModalOpen, setIsAdjustModalOpen] = useState(false);
+    
+    // Adjustment Modal State
+    const [adjBranch, setAdjBranch] = useState(branches[0]?.id || '');
+    const [adjProduct, setAdjProduct] = useState(MOCK_PRODUCTS.find(p => p.tenantId === tenant.id)?.id || '');
+    const [adjType, setAdjType] = useState('add');
+    const [adjQty, setAdjQty] = useState(0);
+    const [adjReason, setAdjReason] = useState('Stock In');
+
+    const filteredLevels = inventory.filter(l => selectedBranch === 'all' || l.branchId === selectedBranch);
+
+    const handleStockAdjustment = () => {
+        if (!adjBranch || !adjProduct || !adjQty) return;
+
+        setInventory(prev => {
+            const existingIndex = prev.findIndex(l => l.branchId === adjBranch && l.productId === adjProduct);
+            const qtyChange = adjType === 'add' ? adjQty : -adjQty;
+
+            if (existingIndex > -1) {
+                const newLevels = [...prev];
+                newLevels[existingIndex] = {
+                    ...newLevels[existingIndex],
+                    quantity: Math.max(0, newLevels[existingIndex].quantity + qtyChange),
+                    lastRestocked: new Date().toISOString().split('T')[0]
+                };
+                return newLevels;
+            } else {
+                // Create new entry if it doesn't exist
+                return [...prev, {
+                    id: `inv-${Date.now()}`,
+                    tenantId: tenant.id,
+                    branchId: adjBranch,
+                    productId: adjProduct,
+                    quantity: Math.max(0, qtyChange),
+                    minStockLevel: 5,
+                    lastRestocked: new Date().toISOString().split('T')[0]
+                }];
+            }
+        });
+
+        setIsAdjustModalOpen(false);
+        setAdjQty(0);
+    };
 
     return (
         <div className="space-y-6">
@@ -717,7 +761,7 @@ const StockLevelView = ({ tenant }: { tenant: Tenant }) => {
                         {branches.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
                     </select>
                  </div>
-                 <button onClick={() => setIsAdjustModalOpen(true)} className="bg-white border border-gray-300 text-gray-700 px-4 py-2 rounded-lg text-sm font-bold hover:bg-gray-50 flex items-center">
+                 <button onClick={() => setIsAdjustModalOpen(true)} className="bg-white border border-gray-300 text-gray-700 px-4 py-2 rounded-lg text-sm font-bold hover:bg-gray-50 flex items-center shadow-sm">
                     <Clipboard size={16} className="mr-2"/> Stock Adjustment
                  </button>
             </div>
@@ -734,7 +778,7 @@ const StockLevelView = ({ tenant }: { tenant: Tenant }) => {
                         </tr>
                     </thead>
                     <tbody className="divide-y divide-gray-200">
-                        {levels.map(l => {
+                        {filteredLevels.map(l => {
                             const prod = MOCK_PRODUCTS.find(p => p.id === l.productId);
                             const branch = MOCK_BRANCHES.find(b => b.id === l.branchId);
                             const status = l.quantity <= l.minStockLevel ? 'Low Stock' : 'OK';
@@ -766,32 +810,54 @@ const StockLevelView = ({ tenant }: { tenant: Tenant }) => {
                         <div className="space-y-4">
                             <div>
                                 <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Branch</label>
-                                <select className="w-full border border-gray-300 rounded p-2 text-sm">
-                                    {branches.map(b => <option key={b.id}>{b.name}</option>)}
+                                <select 
+                                    className="w-full border border-gray-300 rounded p-2 text-sm"
+                                    value={adjBranch}
+                                    onChange={(e) => setAdjBranch(e.target.value)}
+                                >
+                                    {branches.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
                                 </select>
                             </div>
                             <div>
                                 <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Product</label>
-                                <select className="w-full border border-gray-300 rounded p-2 text-sm">
-                                    {MOCK_PRODUCTS.filter(p => p.tenantId === tenant.id).map(p => <option key={p.id}>{p.name}</option>)}
+                                <select 
+                                    className="w-full border border-gray-300 rounded p-2 text-sm"
+                                    value={adjProduct}
+                                    onChange={(e) => setAdjProduct(e.target.value)}
+                                >
+                                    {MOCK_PRODUCTS.filter(p => p.tenantId === tenant.id).map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
                                 </select>
                             </div>
                             <div className="grid grid-cols-2 gap-4">
                                 <div>
                                     <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Type</label>
-                                    <select className="w-full border border-gray-300 rounded p-2 text-sm">
-                                        <option>Add (+)</option>
-                                        <option>Remove (-)</option>
+                                    <select 
+                                        className="w-full border border-gray-300 rounded p-2 text-sm"
+                                        value={adjType}
+                                        onChange={(e) => setAdjType(e.target.value)}
+                                    >
+                                        <option value="add">Add (+)</option>
+                                        <option value="remove">Remove (-)</option>
                                     </select>
                                 </div>
                                 <div>
                                     <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Quantity</label>
-                                    <input type="number" className="w-full border border-gray-300 rounded p-2 text-sm" />
+                                    <input 
+                                        type="number" 
+                                        className="w-full border border-gray-300 rounded p-2 text-sm" 
+                                        min="1"
+                                        value={adjQty}
+                                        onChange={(e) => setAdjQty(parseInt(e.target.value))}
+                                    />
                                 </div>
                             </div>
                             <div>
                                 <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Reason</label>
-                                <select className="w-full border border-gray-300 rounded p-2 text-sm">
+                                <select 
+                                    className="w-full border border-gray-300 rounded p-2 text-sm"
+                                    value={adjReason}
+                                    onChange={(e) => setAdjReason(e.target.value)}
+                                >
                                     <option>Stock In</option>
                                     <option>Damage / Spoilage</option>
                                     <option>Theft</option>
@@ -800,8 +866,13 @@ const StockLevelView = ({ tenant }: { tenant: Tenant }) => {
                             </div>
                         </div>
                         <div className="mt-6 flex justify-end space-x-3">
-                            <button onClick={() => setIsAdjustModalOpen(false)} className="px-4 py-2 text-gray-600 hover:bg-gray-100 rounded text-sm font-bold">Cancel</button>
-                            <button className="px-4 py-2 bg-indigo-600 text-white rounded text-sm font-bold hover:bg-indigo-700">Confirm Adjustment</button>
+                            <button onClick={() => setIsAdjustModalOpen(false)} className="px-4 py-2 text-gray-600 hover:bg-gray-100 rounded-lg text-sm font-bold">Cancel</button>
+                            <button 
+                                onClick={handleStockAdjustment} 
+                                className="px-4 py-2 bg-indigo-600 text-white rounded-lg text-sm font-bold hover:bg-indigo-700"
+                            >
+                                Confirm Adjustment
+                            </button>
                         </div>
                     </div>
                 </div>
@@ -813,6 +884,7 @@ const StockLevelView = ({ tenant }: { tenant: Tenant }) => {
 const TransferView = ({ tenant }: { tenant: Tenant }) => {
     const [transfers, setTransfers] = useState<StockTransfer[]>(MOCK_TRANSFERS.filter(t => t.tenantId === tenant.id));
     const [isNewTransferOpen, setIsNewTransferOpen] = useState(false);
+    const [expandedTransfer, setExpandedTransfer] = useState<string | null>(null);
 
     const handleCreateTransfer = (transferData: any) => {
         const newTransfer: StockTransfer = {
@@ -833,6 +905,25 @@ const TransferView = ({ tenant }: { tenant: Tenant }) => {
         alert('Stock received and inventory updated.');
     };
 
+    const handlePrintTransfer = (transfer: StockTransfer) => {
+        const from = MOCK_BRANCHES.find(b => b.id === transfer.fromBranchId)?.name;
+        const to = MOCK_BRANCHES.find(b => b.id === transfer.toBranchId)?.name;
+        
+        // Simulating CSV Export for Report
+        const header = "Transfer ID,Date,From,To,Product,Quantity\n";
+        const rows = transfer.items.map(item => {
+            const prod = MOCK_PRODUCTS.find(p => p.id === item.productId)?.name || item.productId;
+            return `${transfer.id},${transfer.dateCreated},${from},${to},${prod},${item.quantity}`;
+        }).join('\n');
+        
+        const blob = new Blob([header + rows], { type: 'text/csv' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `transfer_${transfer.id}.csv`;
+        link.click();
+    };
+
     return (
         <div className="space-y-6">
              <div className="flex justify-between items-center">
@@ -849,6 +940,7 @@ const TransferView = ({ tenant }: { tenant: Tenant }) => {
                 <table className="min-w-full divide-y divide-gray-200 text-sm">
                     <thead className="bg-gray-50">
                         <tr>
+                            <th className="w-10 px-6 py-3"></th>
                             <th className="px-6 py-3 text-left font-medium text-gray-500 uppercase">Transfer ID</th>
                             <th className="px-6 py-3 text-left font-medium text-gray-500 uppercase">Source</th>
                             <th className="px-6 py-3 text-left font-medium text-gray-500 uppercase">Destination</th>
@@ -862,37 +954,83 @@ const TransferView = ({ tenant }: { tenant: Tenant }) => {
                         {transfers.map(t => {
                             const from = MOCK_BRANCHES.find(b => b.id === t.fromBranchId);
                             const to = MOCK_BRANCHES.find(b => b.id === t.toBranchId);
+                            const isExpanded = expandedTransfer === t.id;
+
                             return (
-                                <tr key={t.id} className="hover:bg-gray-50">
-                                    <td className="px-6 py-4 font-mono text-gray-600">{t.id}</td>
-                                    <td className="px-6 py-4">{from?.name}</td>
-                                    <td className="px-6 py-4">{to?.name}</td>
-                                    <td className="px-6 py-4">{t.items.length} SKUs</td>
-                                    <td className="px-6 py-4">
-                                        <span className={`px-2 py-0.5 rounded text-xs font-bold uppercase ${
-                                            t.status === 'completed' ? 'bg-green-100 text-green-700' :
-                                            t.status === 'in_transit' ? 'bg-blue-100 text-blue-700' : 'bg-yellow-100 text-yellow-700'
-                                        }`}>
-                                            {t.status.replace('_', ' ')}
-                                        </span>
-                                    </td>
-                                    <td className="px-6 py-4 text-gray-500">{t.dateCreated}</td>
-                                    <td className="px-6 py-4 text-right">
-                                        {t.status === 'in_transit' && (
+                                <React.Fragment key={t.id}>
+                                    <tr className={`hover:bg-gray-50 ${isExpanded ? 'bg-gray-50' : ''}`}>
+                                        <td className="px-6 py-4 text-center">
                                             <button 
-                                                onClick={() => handleReceiveTransfer(t.id)}
-                                                className="text-xs bg-green-50 text-green-700 border border-green-200 px-3 py-1 rounded font-bold hover:bg-green-100"
+                                                onClick={() => setExpandedTransfer(isExpanded ? null : t.id)}
+                                                className="text-gray-400 hover:text-indigo-600"
                                             >
-                                                Receive
+                                                {isExpanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
                                             </button>
-                                        )}
-                                        {t.status === 'completed' && (
-                                            <button className="text-gray-400 hover:text-indigo-600">
-                                                <Eye size={16}/>
+                                        </td>
+                                        <td className="px-6 py-4 font-mono text-gray-600">{t.id}</td>
+                                        <td className="px-6 py-4">{from?.name}</td>
+                                        <td className="px-6 py-4">{to?.name}</td>
+                                        <td className="px-6 py-4">{t.items.length} SKUs</td>
+                                        <td className="px-6 py-4">
+                                            <span className={`px-2 py-0.5 rounded text-xs font-bold uppercase ${
+                                                t.status === 'completed' ? 'bg-green-100 text-green-700' :
+                                                t.status === 'in_transit' ? 'bg-blue-100 text-blue-700' : 'bg-yellow-100 text-yellow-700'
+                                            }`}>
+                                                {t.status.replace('_', ' ')}
+                                            </span>
+                                        </td>
+                                        <td className="px-6 py-4 text-gray-500">{t.dateCreated}</td>
+                                        <td className="px-6 py-4 text-right flex justify-end gap-2">
+                                            {t.status === 'in_transit' && (
+                                                <button 
+                                                    onClick={() => handleReceiveTransfer(t.id)}
+                                                    className="text-xs bg-green-50 text-green-700 border border-green-200 px-3 py-1 rounded-lg font-bold hover:bg-green-100"
+                                                >
+                                                    Receive
+                                                </button>
+                                            )}
+                                            <button onClick={() => handlePrintTransfer(t)} className="text-gray-400 hover:text-indigo-600">
+                                                <Printer size={16}/>
                                             </button>
-                                        )}
-                                    </td>
-                                </tr>
+                                        </td>
+                                    </tr>
+                                    {isExpanded && (
+                                        <tr className="bg-gray-50">
+                                            <td colSpan={8} className="px-6 py-4">
+                                                <div className="bg-white border border-gray-200 rounded-lg p-4 shadow-inner">
+                                                    <h4 className="font-bold text-gray-800 text-xs uppercase mb-3">Shipment Contents</h4>
+                                                    <table className="min-w-full text-sm">
+                                                        <thead className="bg-gray-100">
+                                                            <tr>
+                                                                <th className="px-4 py-2 text-left font-medium text-gray-600">Product Name</th>
+                                                                <th className="px-4 py-2 text-left font-medium text-gray-600">Quantity Transferred</th>
+                                                            </tr>
+                                                        </thead>
+                                                        <tbody>
+                                                            {t.items.map((item, idx) => {
+                                                                const product = MOCK_PRODUCTS.find(p => p.id === item.productId);
+                                                                return (
+                                                                    <tr key={idx} className="border-b border-gray-100 last:border-0">
+                                                                        <td className="px-4 py-2 text-gray-800">{product?.name || item.productId}</td>
+                                                                        <td className="px-4 py-2 font-mono">{item.quantity}</td>
+                                                                    </tr>
+                                                                );
+                                                            })}
+                                                        </tbody>
+                                                    </table>
+                                                    <div className="mt-3 flex justify-end">
+                                                        <button 
+                                                            onClick={() => handlePrintTransfer(t)}
+                                                            className="flex items-center text-xs text-indigo-600 font-bold hover:underline"
+                                                        >
+                                                            <Download size={12} className="mr-1"/> Download Report (CSV)
+                                                        </button>
+                                                    </div>
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    )}
+                                </React.Fragment>
                             );
                         })}
                     </tbody>
@@ -1019,6 +1157,8 @@ const PurchasingView = ({ tenant }: { tenant: Tenant }) => {
             status: 'ordered',
             totalCost: poData.totalCost,
             dateCreated: new Date().toISOString().split('T')[0],
+            expectedDelivery: poData.expectedDelivery,
+            notes: poData.notes,
             items: poData.items
         };
         setPos([newPO, ...pos]);
@@ -1065,7 +1205,10 @@ const PurchasingView = ({ tenant }: { tenant: Tenant }) => {
                             const sup = MOCK_SUPPLIERS.find(s => s.id === po.supplierId);
                             return (
                                 <tr key={po.id} className="hover:bg-gray-50">
-                                    <td className="px-6 py-4 font-mono font-bold text-gray-700">{po.id}</td>
+                                    <td className="px-6 py-4 font-mono font-bold text-gray-700">
+                                        {po.id}
+                                        {po.notes && <div className="text-[10px] text-gray-400 mt-1 max-w-[100px] truncate" title={po.notes}>{po.notes}</div>}
+                                    </td>
                                     <td className="px-6 py-4">{sup?.name}</td>
                                     <td className="px-6 py-4 font-bold">{tenant.currency}{po.totalCost.toLocaleString()}</td>
                                     <td className="px-6 py-4">
@@ -1076,12 +1219,15 @@ const PurchasingView = ({ tenant }: { tenant: Tenant }) => {
                                             {po.status}
                                         </span>
                                     </td>
-                                    <td className="px-6 py-4 text-gray-500">{po.dateCreated}</td>
+                                    <td className="px-6 py-4 text-gray-500">
+                                        <div>{po.dateCreated}</div>
+                                        {po.expectedDelivery && <div className="text-xs text-indigo-600">Exp: {po.expectedDelivery}</div>}
+                                    </td>
                                     <td className="px-6 py-4 text-right flex justify-end space-x-2">
                                         {po.status === 'ordered' && (
                                             <button 
                                                 onClick={() => handleReceivePO(po.id)}
-                                                className="bg-green-50 text-green-700 border border-green-200 px-3 py-1 rounded text-xs font-bold hover:bg-green-100 flex items-center"
+                                                className="bg-green-50 text-green-700 border border-green-200 px-3 py-1 rounded-lg text-xs font-bold hover:bg-green-100 flex items-center"
                                                 title="Receive Goods (GRN)"
                                             >
                                                 <CheckSquare size={14} className="mr-1"/> Receive
@@ -1125,6 +1271,8 @@ const PurchaseOrderModal = ({ tenant, onClose, onCreate }: any) => {
     
     const [supplierId, setSupplierId] = useState(suppliers[0]?.id || '');
     const [branchId, setBranchId] = useState(branches[0]?.id || '');
+    const [expectedDelivery, setExpectedDelivery] = useState('');
+    const [notes, setNotes] = useState('');
     const [items, setItems] = useState([{ productId: products[0]?.id || '', quantity: 1, cost: products[0]?.cost || 0 }]);
 
     const handleAddItem = () => {
@@ -1162,7 +1310,7 @@ const PurchaseOrderModal = ({ tenant, onClose, onCreate }: any) => {
                         <div>
                             <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Supplier</label>
                             <select 
-                                className="w-full border border-gray-300 rounded p-2 text-sm"
+                                className="w-full border border-gray-300 rounded-lg p-2 text-sm"
                                 value={supplierId}
                                 onChange={e => setSupplierId(e.target.value)}
                             >
@@ -1172,12 +1320,34 @@ const PurchaseOrderModal = ({ tenant, onClose, onCreate }: any) => {
                         <div>
                             <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Destination Branch</label>
                             <select 
-                                className="w-full border border-gray-300 rounded p-2 text-sm"
+                                className="w-full border border-gray-300 rounded-lg p-2 text-sm"
                                 value={branchId}
                                 onChange={e => setBranchId(e.target.value)}
                             >
                                 {branches.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
                             </select>
+                        </div>
+                        <div>
+                            <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Expected Delivery</label>
+                            <div className="relative">
+                                <Calendar size={16} className="absolute left-3 top-2.5 text-gray-400" />
+                                <input 
+                                    type="date" 
+                                    className="w-full pl-9 border border-gray-300 rounded-lg p-2 text-sm"
+                                    value={expectedDelivery}
+                                    onChange={e => setExpectedDelivery(e.target.value)}
+                                />
+                            </div>
+                        </div>
+                        <div>
+                            <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Notes / Instructions</label>
+                            <input 
+                                type="text"
+                                className="w-full border border-gray-300 rounded-lg p-2 text-sm"
+                                placeholder="Optional"
+                                value={notes}
+                                onChange={e => setNotes(e.target.value)}
+                            />
                         </div>
                     </div>
 
@@ -1226,7 +1396,7 @@ const PurchaseOrderModal = ({ tenant, onClose, onCreate }: any) => {
                  <div className="p-6 border-t border-gray-200 flex justify-end gap-3 bg-gray-50">
                     <button onClick={onClose} className="px-4 py-2 text-gray-600 hover:bg-gray-100 rounded-lg text-sm font-medium">Cancel</button>
                     <button 
-                        onClick={() => onCreate({ supplierId, branchId, items, totalCost })}
+                        onClick={() => onCreate({ supplierId, branchId, items, totalCost, expectedDelivery, notes })}
                         className="px-4 py-2 bg-indigo-600 text-white rounded-lg text-sm font-medium hover:bg-indigo-700"
                     >
                         Create Order
@@ -1817,4 +1987,3 @@ const ActivityItem = ({ text, time }: { text: string, time: string }) => (
      </div>
   </div>
 );
-

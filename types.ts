@@ -139,6 +139,7 @@ export interface PurchaseOrder {
   totalCost: number;
   dateCreated: string;
   expectedDelivery?: string;
+  notes?: string; // Added field
   items: { productId: string; quantity: number; cost: number }[];
 }
 
